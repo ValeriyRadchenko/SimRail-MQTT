@@ -2,6 +2,7 @@ import { channelLabel, formatValue } from './axis-mapping.js';
 import { DeviceDialog } from './device-dialog.js';
 import { DEVICE_TYPES, buttonState, matchRule, positionIndex, unknownReason } from './devices.js';
 import { featuresFor, featureTitle } from './features.js';
+import { t } from './i18n.js';
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -108,7 +109,7 @@ export class DevicesView {
 
   #sourceLabel(input) {
     const joystick = this.#joystick(input.joystick);
-    if (!joystick) return `${input.joystick} · channel ${input.channel + 1}`;
+    if (!joystick) return t('device.source.absent', { joystick: input.joystick, n: input.channel + 1 });
     return `${joystick.name} · ${channelLabel(joystick, input.channel)}`;
   }
 
@@ -141,22 +142,22 @@ export class DevicesView {
 
     if (!locomotive) {
       list.innerHTML =
-        '<div class="empty-state"><p>No locomotive chosen</p>' +
-        '<p class="muted">Virtual devices belong to a locomotive, like joystick assignments: choose one above.</p></div>';
+        `<div class="empty-state"><p>${escapeHtml(t('devices.noLocomotive'))}</p>` +
+        `<p class="muted">${escapeHtml(t('devices.noLocomotiveHint'))}</p></div>`;
       return;
     }
+    const add = escapeHtml(t('devices.add'));
     if (devices.length === 0) {
       list.innerHTML = `
         <div class="empty-state">
-          <p>No virtual devices on ${escapeHtml(locomotive)}</p>
-          <p class="muted">A virtual device turns joystick buttons into one control: a combination of buttons for a
-            three-way switch, Up and Down buttons for a multi-position switch, or a short pulse from a toggle switch.</p>
-          <button type="button" class="btn btn-primary devices-add" data-action="add" data-focus-key="add">Add device</button>
+          <p>${escapeHtml(t('devices.empty', { locomotive }))}</p>
+          <p class="muted">${escapeHtml(t('devices.emptyHint'))}</p>
+          <button type="button" class="btn btn-primary devices-add" data-action="add" data-focus-key="add">${add}</button>
         </div>`;
     } else {
       list.innerHTML =
-        `<div class="devices-toolbar"><span class="muted">Buttons combined into controls on ${escapeHtml(locomotive)}</span>` +
-        '<button type="button" class="btn btn-small btn-ghost" data-action="add" data-focus-key="add">Add device</button></div>' +
+        `<div class="devices-toolbar"><span class="muted">${escapeHtml(t('devices.toolbar', { locomotive }))}</span>` +
+        `<button type="button" class="btn btn-small btn-ghost" data-action="add" data-focus-key="add">${add}</button></div>` +
         devices.map((d) => this.#cardHtml(d)).join('');
     }
 
@@ -177,11 +178,8 @@ export class DevicesView {
   #cardHtml(device) {
     const type = DEVICE_TYPES[device.type];
     const id = escapeHtml(device.id);
-    const sent = {
-      on: 'Sent to SimRail when it changes',
-      paused: 'Not sent: sending is paused',
-      offline: 'Not sent: SimRail is not connected',
-    }[this.#sendingState()];
+    const sendingState = this.#sendingState();
+    const sent = sendingState === 'unknown' ? '' : t(`sent.${sendingState}`);
     const inputs = device.inputs
       .map(
         (input, i) => `
@@ -198,14 +196,14 @@ export class DevicesView {
             .map((p) => `<span class="position">${escapeHtml(formatValue(p))}</span>`)
             .join('')}</div>`
         : '';
-    const value = device.type === 'pulse' ? '' : `<span class="output-value" data-role="value" title="${sent ?? ''}"></span>`;
+    const value = device.type === 'pulse' ? '' : `<span class="output-value" data-role="value" title="${escapeHtml(sent)}"></span>`;
     return `
       <article class="device" data-id="${id}" data-type="${device.type}">
         <header class="device-header">
           <span class="device-name">${escapeHtml(device.name)}</span>
           <span class="device-type">${escapeHtml(type.title)}</span>
           <button type="button" class="btn btn-small btn-ghost" data-action="edit" data-focus-key="device:${id}"
-            title="Edit ${escapeHtml(device.name)}">Edit</button>
+            title="${escapeHtml(t('devices.editTitle', { name: device.name }))}">${escapeHtml(t('common.edit'))}</button>
         </header>
         <div class="device-output">
           <span class="feature-name" title="${escapeHtml(device.feature)}">${escapeHtml(featureTitle(device.feature))}</span>
@@ -228,7 +226,7 @@ export class DevicesView {
     card.pills.forEach((pill, i) => {
       const state = states[i];
       const input = device.inputs[i];
-      pill.textContent = state === null ? '—' : state ? 'Pressed' : 'Released';
+      pill.textContent = state === null ? '—' : t(state ? 'common.pressed' : 'common.released');
       pill.dataset.on = String(state === true);
       pill.title = state === null ? unknownReason(this.#joystick(input.joystick), input.channel) : '';
     });
@@ -240,31 +238,31 @@ export class DevicesView {
     };
     switch (device.type) {
       case 'combo': {
-        if (states.some((s) => s === null)) return show('—', 'buttons not read');
+        if (states.some((s) => s === null)) return show('—', t('devices.buttonsNotRead'));
         const index = matchRule(device.rules, states);
         const rule = device.rules[index];
-        if (!rule) return show('—', 'keeps last value', 'No rule matches: nothing is sent, the game keeps its value');
-        if (rule.value === null) return show('—', `rule ${index + 1}: sends nothing`);
-        return show(formatValue(rule.value), `rule ${index + 1}`);
+        if (!rule) return show('—', t('channel.keepsLastValue'), t('devices.noRuleTitle'));
+        if (rule.value === null) return show('—', t('devices.ruleSendsNothing', { n: index + 1 }));
+        return show(formatValue(rule.value), t('devices.rule', { n: index + 1 }));
       }
       case 'stepper': {
         const value = this.#states.get(id) ?? null;
         const at = value === null ? -1 : positionIndex(device.positions, value);
         card.chips.forEach((chip, i) => chip.classList.toggle('is-active', i === at));
         if (value === null) {
-          const why = this.#mqttConnected
-            ? 'SimRail reports no value for this input: is this the train in game?'
-            : 'Read from SimRail once it is connected';
-          return show('—', 'position unknown', why);
+          const why = t(this.#mqttConnected ? 'devices.positionNoValue' : 'devices.positionOffline');
+          return show('—', t('devices.positionUnknown'), why);
         }
-        const where = at >= 0 ? `position ${at + 1} of ${device.positions.length}` : 'between positions';
-        return show(formatValue(value), `in game · ${where}`);
+        const where =
+          at >= 0 ? t('device.positionOf', { n: at + 1, count: device.positions.length }) : t('device.betweenPositions');
+        return show(formatValue(value), t('devices.inGame', { where }));
       }
       case 'pulse': {
         const parts = [];
-        if (device.onPress !== null) parts.push(`press → ${formatValue(device.onPress)}`);
-        if (device.onRelease !== null) parts.push(`release → ${formatValue(device.onRelease)}`);
-        return show('', `${parts.join(', ')}, then ${formatValue(device.rest)} after ${device.durationMs} ms`);
+        if (device.onPress !== null) parts.push(t('devices.pulsePress', { value: formatValue(device.onPress) }));
+        if (device.onRelease !== null) parts.push(t('devices.pulseRelease', { value: formatValue(device.onRelease) }));
+        const then = t('devices.pulseThen', { rest: formatValue(device.rest), ms: device.durationMs });
+        return show('', `${parts.join(', ')}, ${then}`);
       }
     }
   }

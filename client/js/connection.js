@@ -1,7 +1,7 @@
 // WebSocket link to the local server, reconnecting automatically.
 //
 // Server -> client messages (see server/src/protocol.ts):
-//   { type: 'mqtt-status', status: { state: 'connected' | 'waiting', broker, error? } }
+//   { type: 'mqtt-status', status: { state: 'connected' | 'waiting', broker, error?, errorCode? } }
 //   { type: 'trainset', trainset: { name, vehicleDesignation } }
 //   { type: 'inputs', inputs: { source: 'catalog' | 'live', items: InputElement[] } }
 //   { type: 'value', topic, value, receivedAt }   current value of the watched topic
@@ -18,6 +18,8 @@
 //   { type: 'request-topics' }
 //   { type: 'watch', topic | null }              follow one topic's value (this tab)
 //   { type: 'update-settings', requestId, change }  see SettingsChange in server/src/settings/schema.ts
+
+import { t } from './i18n.js';
 
 const RESPONSE_TIMEOUT_MS = 5000;
 const MAX_RETRY_MS = 5000;
@@ -52,7 +54,7 @@ export class ServerConnection extends EventTarget {
     });
     socket.addEventListener('message', (event) => this.#handleMessage(event.data));
     socket.addEventListener('close', () => {
-      this.#settleAll({ ok: false, error: 'Lost connection to the local server' });
+      this.#settleAll({ ok: false, error: t('connection.lost') });
       this.dispatchEvent(new Event('close'));
       setTimeout(() => this.connect(), this.#retryMs);
       this.#retryMs = Math.min(this.#retryMs * 2, MAX_RETRY_MS);
@@ -71,13 +73,13 @@ export class ServerConnection extends EventTarget {
 
   /** Send a message that the server answers; resolves to { ok, error? }. */
   #request(message) {
-    if (!this.isOpen) return Promise.resolve({ ok: false, error: 'Local server is offline' });
+    if (!this.isOpen) return Promise.resolve({ ok: false, error: t('connection.offline') });
 
     const requestId = String(this.#nextRequestId++);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.#pending.delete(requestId);
-        resolve({ ok: false, error: 'No response from the local server' });
+        resolve({ ok: false, error: t('connection.noResponse') });
       }, RESPONSE_TIMEOUT_MS);
       this.#pending.set(requestId, (result) => {
         clearTimeout(timer);

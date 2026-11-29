@@ -7,16 +7,20 @@
     <link rel="stylesheet" href="css/app.css" />
     <script type="module" src="js/main.js"></script>
   </head>
+  <!-- Text marked data-i18n* is replaced in the chosen language (js/i18n.js, js/locales/). -->
   <body>
     <header class="topbar">
       <h1 class="brand">SimRail Controllers</h1>
       <div class="status" id="status" data-state="offline">
         <span class="status-dot" aria-hidden="true"></span>
-        <span id="status-text">Connecting to local server…</span>
+        <span id="status-text" data-i18n="status.connecting">Connecting to local server…</span>
       </div>
       <div class="trainset" id="trainset" hidden></div>
       <button id="refresh-topics" class="btn btn-ghost" type="button" disabled
+        data-i18n="topbar.refreshTopics" data-i18n-title="topbar.refreshTopicsTitle"
         title="Ask SimRail for the current list of topics">Refresh topics</button>
+      <select id="language" class="language" aria-label="Language" data-i18n-aria-label="topbar.language"
+        data-i18n-title="topbar.language" title="Language"></select>
     </header>
 
     <main class="layout">
@@ -24,48 +28,50 @@
         <header class="panel-header">
           <h2 id="testing-title">
             <button type="button" class="collapse-toggle" id="testing-toggle" aria-expanded="true"
-              aria-controls="testing-content"><span class="chevron" aria-hidden="true"></span><span>Testing panel</span></button>
+              aria-controls="testing-content"><span class="chevron" aria-hidden="true"></span><span
+                data-i18n="testing.title">Testing panel</span></button>
           </h2>
         </header>
         <div class="panel-content" id="testing-content">
           <form id="testing-form" class="testing-form" autocomplete="off">
             <div class="field field-element">
-              <span class="label">Element</span>
+              <span class="label" data-i18n="testing.element">Element</span>
               <div class="element">
-                <span id="testing-element" class="element-title">Pick an input from the list</span>
+                <span id="testing-element" class="element-title" data-i18n="testing.pickInput">Pick an input from the list</span>
                 <span id="testing-group" class="element-group"></span>
               </div>
             </div>
             <label class="field field-topic">
-              <span class="label">MQTT topic</span>
+              <span class="label" data-i18n="testing.topic">MQTT topic</span>
               <input id="testing-topic" type="text" spellcheck="false" placeholder="category/field_name" />
             </label>
             <label class="field field-value">
-              <span class="label">Value</span>
+              <span class="label" data-i18n="testing.value">Value</span>
               <input id="testing-value" type="number" step="any" inputmode="decimal" placeholder="0" />
             </label>
-            <button id="testing-apply" class="btn btn-primary" type="submit" disabled>Apply</button>
+            <button id="testing-apply" class="btn btn-primary" type="submit" disabled data-i18n="testing.apply">Apply</button>
           </form>
           <div class="slider-row">
             <label class="field slider-min">
-              <span class="label">Min</span>
+              <span class="label" data-i18n="testing.min">Min</span>
               <input id="slider-min" type="number" step="any" />
             </label>
             <div class="slider-main">
-              <input id="testing-slider" type="range" list="slider-ticks" aria-label="Value" />
+              <input id="testing-slider" type="range" list="slider-ticks" aria-label="Value"
+                data-i18n-aria-label="testing.value" />
               <datalist id="slider-ticks"></datalist>
             </div>
             <label class="field slider-max">
-              <span class="label">Max</span>
+              <span class="label" data-i18n="testing.max">Max</span>
               <input id="slider-max" type="number" step="any" />
             </label>
             <label class="field slider-step">
-              <span class="label">Step</span>
+              <span class="label" data-i18n="testing.step">Step</span>
               <input id="slider-step" type="number" step="any" min="0" />
             </label>
             <label class="toggle slider-live">
               <input id="slider-live" type="checkbox" checked />
-              <span>Send while dragging</span>
+              <span data-i18n="testing.sendWhileDragging">Send while dragging</span>
             </label>
             <div class="slider-readout">
               <span id="slider-meaning" class="meaning"></span>
@@ -75,7 +81,7 @@
           <p id="testing-hint" class="hint"></p>
           <div id="testing-details" class="details" hidden>
             <label id="variant-field" class="variant" hidden>
-              <span class="label">Description for</span>
+              <span class="label" data-i18n="testing.descriptionFor">Description for</span>
               <select id="testing-variant"></select>
             </label>
             <pre id="testing-description" class="description"></pre>
@@ -87,20 +93,22 @@
 
       <section class="panel column" aria-labelledby="joysticks-title">
         <header class="panel-header joysticks-header">
-          <h2 class="sr-only" id="joysticks-title">Joysticks and virtual devices</h2>
+          <h2 class="sr-only" id="joysticks-title" data-i18n="joysticks.heading">Joysticks and virtual devices</h2>
           <div class="tabs" role="tablist" aria-labelledby="joysticks-title">
             <button type="button" class="tab" role="tab" id="tab-joysticks" aria-controls="joysticks-list"
-              aria-selected="true">Joysticks <span class="count" id="joysticks-count">0</span></button>
+              aria-selected="true"><span data-i18n="joysticks.tab">Joysticks</span>
+              <span class="count" id="joysticks-count">0</span></button>
             <button type="button" class="tab" role="tab" id="tab-devices" aria-controls="devices-list"
-              aria-selected="false" tabindex="-1">Virtual devices <span class="count" id="devices-count">0</span></button>
+              aria-selected="false" tabindex="-1"><span data-i18n="devices.tab">Virtual devices</span>
+              <span class="count" id="devices-count">0</span></button>
           </div>
           <span class="sending" id="sending-status" data-state="unknown" role="status"></span>
-          <button id="sending-toggle" class="btn btn-small btn-ghost" type="button" aria-pressed="false" disabled>
-            Pause sending</button>
+          <button id="sending-toggle" class="btn btn-small btn-ghost" type="button" aria-pressed="false" disabled
+            data-i18n="sending.pause">Pause sending</button>
         </header>
         <div class="panel-toolbar joysticks-toolbar">
           <label class="inline-field">
-            <span class="label">Locomotive</span>
+            <span class="label" data-i18n="joysticks.locomotive">Locomotive</span>
             <select id="locomotive" disabled></select>
           </label>
           <p id="joysticks-notice" class="notice" role="status"></p>
@@ -111,15 +119,17 @@
 
       <section class="panel column" aria-labelledby="inputs-title">
         <header class="panel-header">
-          <h2 id="inputs-title">Inputs</h2>
+          <h2 id="inputs-title" data-i18n="inputs.title">Inputs</h2>
           <span class="count" id="inputs-count">0</span>
           <span class="badge" id="inputs-source" hidden></span>
         </header>
         <div class="panel-toolbar">
           <input id="inputs-filter" type="search" spellcheck="false"
-            placeholder="Filter, e.g. brake, pantograph, EU07" aria-label="Filter inputs" />
+            placeholder="Filter, e.g. brake, pantograph, EU07" data-i18n-placeholder="inputs.filterPlaceholder"
+            aria-label="Filter inputs" data-i18n-aria-label="inputs.filterLabel" />
         </div>
-        <div class="panel-body list" id="inputs-list" role="listbox" aria-label="Input elements"></div>
+        <div class="panel-body list" id="inputs-list" role="listbox" aria-label="Input elements"
+          data-i18n-aria-label="inputs.listLabel"></div>
       </section>
     </main>
 
@@ -130,19 +140,19 @@
             <h2 id="port-dialog-title" data-role="title">Port settings</h2>
             <p class="muted" data-role="subtitle"></p>
           </div>
-          <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+          <button type="button" class="icon-btn" data-close aria-label="Close" data-i18n-aria-label="common.close">✕</button>
         </header>
         <div class="dialog-body">
           <label class="field">
-            <span class="label">Mask</span>
+            <span class="label" data-i18n="portDialog.mask">Mask</span>
             <input type="text" data-role="mask" spellcheck="false" placeholder="{a,a}" autofocus />
           </label>
-          <p class="hint">
+          <p class="hint" data-i18n-html="portDialog.maskHint">
             <code>a</code> = analog value (0–1023), <code>b</code> = button (0 released, 1 pressed).
             Everything else has to appear in the line as written: <code>{a,a,b}</code> reads <code>{512,340,1}</code>.
           </p>
           <label class="field field-narrow">
-            <span class="label">Baud rate</span>
+            <span class="label" data-i18n="portDialog.baudRate">Baud rate</span>
             <input type="number" data-role="baud" list="baud-rates" min="110" step="1" />
           </label>
           <datalist id="baud-rates">
@@ -157,14 +167,14 @@
             <option value="1000000"></option>
           </datalist>
           <div class="field">
-            <span class="label">Last line received</span>
+            <span class="label" data-i18n="portDialog.lastLine">Last line received</span>
             <p class="last-line" data-role="line"></p>
           </div>
           <p class="form-error" data-role="error" role="alert" hidden></p>
         </div>
         <footer class="dialog-footer">
-          <button type="button" class="btn btn-ghost" data-close>Cancel</button>
-          <button type="submit" class="btn btn-primary" data-role="save">Save</button>
+          <button type="button" class="btn btn-ghost" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-role="save" data-i18n="common.save">Save</button>
         </footer>
       </form>
     </dialog>
@@ -176,7 +186,7 @@
             <h2 id="channel-dialog-title" data-role="title">Channel</h2>
             <p class="muted" data-role="subtitle"></p>
           </div>
-          <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+          <button type="button" class="icon-btn" data-close aria-label="Close" data-i18n-aria-label="common.close">✕</button>
         </header>
         <div class="dialog-body">
           <div class="live">
@@ -186,52 +196,58 @@
           </div>
 
           <label class="field">
-            <span class="label">Feature</span>
+            <span class="label" data-i18n="common.feature">Feature</span>
             <select data-role="feature" autofocus></select>
           </label>
           <p class="hint" data-role="feature-hint"></p>
           <details class="feature-description" data-role="description-box">
-            <summary>Description</summary>
+            <summary data-i18n="common.description">Description</summary>
             <pre data-role="description"></pre>
           </details>
 
           <div data-role="analog">
             <label class="field field-narrow">
-              <span class="label">Notch tolerance (±)</span>
+              <span class="label" data-i18n="channelDialog.tolerance">Notch tolerance (±)</span>
               <input type="number" data-role="tolerance" min="0" step="1" />
             </label>
 
             <section class="mapping" aria-labelledby="notches-title">
               <header class="mapping-header">
-                <h3 id="notches-title">Notches</h3>
-                <button type="button" class="btn btn-small btn-ghost" data-role="add-notch">Add notch</button>
+                <h3 id="notches-title" data-i18n="channelDialog.notches">Notches</h3>
+                <button type="button" class="btn btn-small btn-ghost" data-role="add-notch"
+                  data-i18n="channelDialog.addNotch">Add notch</button>
               </header>
               <table class="mapping-table" data-role="notches-table">
                 <thead>
-                  <tr><th>#</th><th>Position</th><th>Value</th><th><span class="sr-only">Remove</span></th></tr>
+                  <tr>
+                    <th>#</th><th data-i18n="channelDialog.position">Position</th><th data-i18n="channelDialog.value">Value</th>
+                    <th><span class="sr-only" data-i18n="common.remove">Remove</span></th>
+                  </tr>
                 </thead>
                 <tbody data-role="notches"></tbody>
               </table>
-              <p class="hint" data-role="notches-empty">
+              <p class="hint" data-role="notches-empty" data-i18n="channelDialog.notchesEmpty">
                 None. Move the lever to a notch and press Add notch: it is added at the lever's position.
               </p>
             </section>
 
             <section class="mapping" aria-labelledby="areas-title">
               <header class="mapping-header">
-                <h3 id="areas-title">Analog areas</h3>
-                <button type="button" class="btn btn-small btn-ghost" data-role="add-area">Add area</button>
+                <h3 id="areas-title" data-i18n="channelDialog.areas">Analog areas</h3>
+                <button type="button" class="btn btn-small btn-ghost" data-role="add-area"
+                  data-i18n="channelDialog.addArea">Add area</button>
               </header>
               <table class="mapping-table" data-role="areas-table">
                 <thead>
                   <tr>
-                    <th>#</th><th>From</th><th>To</th><th>Value from</th><th>Value to</th>
-                    <th><span class="sr-only">Remove</span></th>
+                    <th>#</th><th data-i18n="channelDialog.from">From</th><th data-i18n="channelDialog.to">To</th>
+                    <th data-i18n="channelDialog.valueFrom">Value from</th><th data-i18n="channelDialog.valueTo">Value to</th>
+                    <th><span class="sr-only" data-i18n="common.remove">Remove</span></th>
                   </tr>
                 </thead>
                 <tbody data-role="areas"></tbody>
               </table>
-              <p class="hint" data-role="areas-empty">
+              <p class="hint" data-role="areas-empty" data-i18n="channelDialog.areasEmpty">
                 None. An area maps raw values from–to linearly onto a range of values; notches win where they overlap.
               </p>
             </section>
@@ -239,11 +255,11 @@
 
           <div class="button-values" data-role="button">
             <label class="field">
-              <span class="label">Value when pressed</span>
+              <span class="label" data-i18n="channelDialog.valuePressed">Value when pressed</span>
               <input type="number" step="any" data-role="pressed" />
             </label>
             <label class="field">
-              <span class="label">Value when released</span>
+              <span class="label" data-i18n="channelDialog.valueReleased">Value when released</span>
               <input type="number" step="any" data-role="released" />
             </label>
           </div>
@@ -251,10 +267,11 @@
           <p class="form-error" data-role="error" role="alert" hidden></p>
         </div>
         <footer class="dialog-footer">
-          <button type="button" class="btn btn-ghost btn-danger" data-role="remove">Remove assignment</button>
+          <button type="button" class="btn btn-ghost btn-danger" data-role="remove"
+            data-i18n="channelDialog.removeAssignment">Remove assignment</button>
           <span class="spacer"></span>
-          <button type="button" class="btn btn-ghost" data-close>Cancel</button>
-          <button type="submit" class="btn btn-primary" data-role="save">Save</button>
+          <button type="button" class="btn btn-ghost" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-role="save" data-i18n="common.save">Save</button>
         </footer>
       </form>
     </dialog>
@@ -266,7 +283,7 @@
             <h2 id="device-dialog-title" data-role="title">Virtual device</h2>
             <p class="muted" data-role="subtitle"></p>
           </div>
-          <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+          <button type="button" class="icon-btn" data-close aria-label="Close" data-i18n-aria-label="common.close">✕</button>
         </header>
         <div class="dialog-body">
           <div class="live">
@@ -275,34 +292,36 @@
 
           <div class="device-fields">
             <label class="field">
-              <span class="label">Type</span>
+              <span class="label" data-i18n="deviceDialog.type">Type</span>
               <select data-role="type">
-                <option value="combo">Button combination</option>
-                <option value="stepper">Step switch</option>
-                <option value="pulse">Pulse</option>
+                <option value="combo" data-i18n="deviceType.combo">Button combination</option>
+                <option value="stepper" data-i18n="deviceType.stepper">Step switch</option>
+                <option value="pulse" data-i18n="deviceType.pulse">Pulse</option>
               </select>
             </label>
             <label class="field">
-              <span class="label">Name</span>
-              <input type="text" data-role="name" maxlength="60" placeholder="The feature's name" />
+              <span class="label" data-i18n="deviceDialog.name">Name</span>
+              <input type="text" data-role="name" maxlength="60" placeholder="The feature's name"
+                data-i18n-placeholder="deviceDialog.namePlaceholder" />
             </label>
           </div>
           <p class="hint" data-role="type-hint"></p>
 
           <label class="field">
-            <span class="label">Feature</span>
+            <span class="label" data-i18n="common.feature">Feature</span>
             <select data-role="feature"></select>
           </label>
           <p class="hint" data-role="feature-hint"></p>
           <details class="feature-description" data-role="description-box">
-            <summary>Description</summary>
+            <summary data-i18n="common.description">Description</summary>
             <pre data-role="description"></pre>
           </details>
 
           <section class="mapping" aria-labelledby="device-inputs-title">
             <header class="mapping-header">
-              <h3 id="device-inputs-title">Buttons</h3>
-              <button type="button" class="btn btn-small btn-ghost" data-role="add-input">Add button</button>
+              <h3 id="device-inputs-title" data-i18n="deviceDialog.buttons">Buttons</h3>
+              <button type="button" class="btn btn-small btn-ghost" data-role="add-input"
+                data-i18n="deviceDialog.addButton">Add button</button>
             </header>
             <table class="mapping-table device-inputs-table">
               <tbody data-role="inputs"></tbody>
@@ -312,18 +331,21 @@
 
           <section class="mapping" data-role="combo" aria-labelledby="device-rules-title">
             <header class="mapping-header">
-              <h3 id="device-rules-title">Rules</h3>
+              <h3 id="device-rules-title" data-i18n="deviceDialog.rules">Rules</h3>
               <span class="spacer"></span>
               <button type="button" class="btn btn-small btn-ghost" data-role="all-combinations"
+                data-i18n="deviceDialog.allCombinations" data-i18n-title="deviceDialog.allCombinationsTitle"
                 title="One rule for each combination of the buttons">All combinations</button>
-              <button type="button" class="btn btn-small btn-ghost" data-role="add-rule">Add rule</button>
+              <button type="button" class="btn btn-small btn-ghost" data-role="add-rule"
+                data-i18n="deviceDialog.addRule">Add rule</button>
             </header>
             <table class="mapping-table rules-table" data-role="rules-table">
               <thead data-role="rules-head"></thead>
               <tbody data-role="rules"></tbody>
             </table>
-            <p class="hint" data-role="rules-empty">None. Add a rule, or one for each combination of the buttons.</p>
-            <p class="hint">
+            <p class="hint" data-role="rules-empty" data-i18n="deviceDialog.rulesEmpty">
+              None. Add a rule, or one for each combination of the buttons.</p>
+            <p class="hint" data-i18n="deviceDialog.rulesHint">
               Checked from the top; the first rule that matches is sent when it changes. Leave a value empty to
               send nothing for that combination: the game keeps its value.
             </p>
@@ -331,46 +353,50 @@
 
           <section class="mapping" data-role="stepper" aria-labelledby="device-positions-title">
             <header class="mapping-header">
-              <h3 id="device-positions-title">Positions</h3>
+              <h3 id="device-positions-title" data-i18n="deviceDialog.positions">Positions</h3>
             </header>
             <div class="capture">
               <input type="text" data-role="positions" aria-labelledby="device-positions-title"
-                placeholder="e.g. 0, 1, 2 or 0..7" spellcheck="false" />
+                placeholder="e.g. 0, 1, 2 or 0..7" data-i18n-placeholder="deviceDialog.positionsPlaceholder"
+                spellcheck="false" />
               <button type="button" class="btn btn-small btn-ghost" data-role="positions-from-description"
+                data-i18n="deviceDialog.fromDescription" data-i18n-title="deviceDialog.fromDescriptionTitle"
                 title="The values the feature's description lists">From description</button>
             </div>
             <div class="positions" data-role="positions-preview"></div>
             <p class="hint" data-role="position-game"></p>
             <label class="toggle">
               <input type="checkbox" data-role="wrap" />
-              <span>Wrap around: after the last position comes the first, and the other way round</span>
+              <span data-i18n="deviceDialog.wrap">Wrap around: after the last position comes the first, and the other way round</span>
             </label>
             <label class="toggle">
               <input type="checkbox" data-role="repeat" />
-              <span>Repeat while a button is held</span>
+              <span data-i18n="deviceDialog.repeat">Repeat while a button is held</span>
             </label>
           </section>
 
-          <section class="mapping" data-role="pulse" aria-label="Pulse">
+          <section class="mapping" data-role="pulse" aria-label="Pulse" data-i18n-aria-label="deviceType.pulse">
             <div class="pulse-values">
               <label class="field">
-                <span class="label">On press, send</span>
-                <input type="number" step="any" data-role="on-press" placeholder="nothing" />
+                <span class="label" data-i18n="deviceDialog.onPress">On press, send</span>
+                <input type="number" step="any" data-role="on-press" placeholder="nothing"
+                  data-i18n-placeholder="common.nothing" />
               </label>
               <label class="field">
-                <span class="label">On release, send</span>
-                <input type="number" step="any" data-role="on-release" placeholder="nothing" />
+                <span class="label" data-i18n="deviceDialog.onRelease">On release, send</span>
+                <input type="number" step="any" data-role="on-release" placeholder="nothing"
+                  data-i18n-placeholder="common.nothing" />
               </label>
               <label class="field">
-                <span class="label">For (ms)</span>
+                <span class="label" data-i18n="deviceDialog.duration">For (ms)</span>
                 <input type="number" step="1" min="50" max="10000" data-role="duration" />
               </label>
               <label class="field">
-                <span class="label">Then send (rest)</span>
+                <span class="label" data-i18n="deviceDialog.rest">Then send (rest)</span>
                 <input type="number" step="any" data-role="rest" />
               </label>
             </div>
-            <p class="hint">
+            <p class="hint" data-i18n="deviceDialog.pulseHint">
               A latching switch working an impulse button: send 1 on press and on release, rest −1. Working a pair of
               on/off requests: 1 on press, −1 on release, rest 0.
             </p>
@@ -379,10 +405,11 @@
           <p class="form-error" data-role="error" role="alert" hidden></p>
         </div>
         <footer class="dialog-footer">
-          <button type="button" class="btn btn-ghost btn-danger" data-role="remove">Remove device</button>
+          <button type="button" class="btn btn-ghost btn-danger" data-role="remove"
+            data-i18n="deviceDialog.removeDevice">Remove device</button>
           <span class="spacer"></span>
-          <button type="button" class="btn btn-ghost" data-close>Cancel</button>
-          <button type="submit" class="btn btn-primary" data-role="save">Save</button>
+          <button type="button" class="btn btn-ghost" data-close data-i18n="common.cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" data-role="save" data-i18n="common.save">Save</button>
         </footer>
       </form>
     </dialog>

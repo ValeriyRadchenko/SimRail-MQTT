@@ -5,6 +5,8 @@
 //   etcs_ack_button          -> ETCS ACK Button
 //   display1_F3              -> Display 1 F3
 
+import { t } from './i18n.js';
+
 /** Abbreviations used in SimRail field names, expanded. */
 const WORDS = {
   rq: 'Request',
@@ -73,3 +75,9 @@ export function groupLabel(group) {
   }
   return words.join(' ');
 }
+
+/**
+ * A group as shown: "General" (the fields most trains have) in the user's language; the others
+ * are vehicle names, shown as they are. groupLabel() stays English: it is what groups are sorted by.
+ */
+export const groupHeading = (label) => (label === 'General' ? t('inputs.groupGeneral') : label);

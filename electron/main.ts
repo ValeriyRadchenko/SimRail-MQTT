@@ -13,7 +13,8 @@
 // Closing the window quits the app: the server is asked to shut down (saving the settings, closing
 // the ports) and the app exits once it has.
 //
-// The View menu's Testing panel item works the page through electron/preload.cts (see bridge.ts).
+// The View menu's Testing panel and Language items work the page through electron/preload.cts (see
+// bridge.ts). The menu and the dialogs here are in the page's language (strings.ts).
 
 import { createWriteStream, existsSync, type WriteStream } from 'node:fs';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
@@ -28,10 +29,12 @@ import {
   nativeTheme,
   shell,
   utilityProcess,
+  type MenuItemConstructorOptions,
   type UtilityProcess,
 } from 'electron';
 import type { FromDesktopApp, ToDesktopApp } from '../server/src/desktop-app.js';
 import { COMMAND_CHANNEL, parsePageState, STATE_CHANNEL, type DesktopCommand, type PageState } from './bridge.js';
+import { appText, type AppText } from './strings.js';
 
 /** How long the server gets to shut down before it is killed. */
 const SHUTDOWN_TIMEOUT_MS = 5000;
@@ -65,6 +68,11 @@ let window: BrowserWindow | null = null;
 let appUrl: string | null = null;
 /** What the menu shows of the page, as the page last reported it. */
 let pageState: PageState | null = null;
+
+/** The app's own text, in the page's language; before the page has reported one, the system's. */
+function text(): AppText {
+  return appText(pageState?.language ?? (app.isReady() ? app.getLocale() : 'en'));
+}
 
 function writeLog(text: string): void {
   log?.write(text);
@@ -114,18 +122,19 @@ function startServer(): void {
       app.quit();
       return;
     }
-    const message = window ? 'The server stopped unexpectedly.' : 'SimRail Controllers could not start.';
+    const message = window ? text().serverStopped : text().couldNotStart;
     void showError(message, output.trim()).then(() => app.exit(1));
   });
 }
 
 async function showError(message: string, detail: string): Promise<void> {
+  const t = text();
   const { response } = await dialog.showMessageBox({
     type: 'error',
     title: 'SimRail Controllers',
     message,
-    detail: detail || `See the log: ${paths.log}`,
-    buttons: ['Close', 'Show log'],
+    detail: detail || t.seeLog(paths.log),
+    buttons: [t.close, t.showLogButton],
     defaultId: 0,
   });
   if (response === 1) shell.showItemInFolder(paths.log);
@@ -182,40 +191,54 @@ function openInBrowser(url: string): void {
 
 function setMenu(): void {
   const url = appUrl;
+  const t = text();
+  /** One of Electron's standard items, labelled in the language when strings.ts has it. */
+  const role = (name: keyof NonNullable<AppText['roles']>): MenuItemConstructorOptions => {
+    const label = t.roles?.[name];
+    return label ? { role: name, label } : { role: name };
+  };
+  const languages: MenuItemConstructorOptions[] = (pageState?.languages ?? []).map(({ code, name }) => ({
+    id: `language-${code}`,
+    label: name,
+    type: 'radio',
+    checked: code === pageState?.language,
+    click: () => sendToPage({ type: 'language', language: code }),
+  }));
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
-        label: 'File',
+        label: t.file,
         submenu: [
-          { label: 'Show settings file', click: () => shell.showItemInFolder(paths.settings) },
-          { label: 'Show log', click: () => shell.showItemInFolder(paths.log) },
+          { label: t.showSettingsFile, click: () => shell.showItemInFolder(paths.settings) },
+          { label: t.showLog, click: () => shell.showItemInFolder(paths.log) },
           { type: 'separator' },
-          { role: 'quit' },
+          role('quit'),
         ],
       },
       {
-        label: 'View',
+        label: t.view,
         submenu: [
           {
             id: 'testing-panel',
-            label: 'Testing panel',
+            label: t.testingPanel,
             type: 'checkbox',
             // Until the page has reported (it is loading), it shows the panel.
             checked: pageState?.testingPanel ?? true,
             enabled: pageState !== null,
             click: (item) => sendToPage({ type: 'testing-panel', visible: item.checked }),
           },
+          { id: 'language', label: t.language, enabled: languages.length > 0, submenu: languages },
           { type: 'separator' },
-          { label: 'Open in browser', enabled: url !== null, click: () => url && openInBrowser(url) },
+          { label: t.openInBrowser, enabled: url !== null, click: () => url && openInBrowser(url) },
           { type: 'separator' },
-          { role: 'reload' },
-          { role: 'toggleDevTools' },
+          role('reload'),
+          role('toggleDevTools'),
           { type: 'separator' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
+          role('resetZoom'),
+          role('zoomIn'),
+          role('zoomOut'),
           { type: 'separator' },
-          { role: 'togglefullscreen' },
+          role('togglefullscreen'),
         ],
       },
     ]),
@@ -256,7 +279,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   start().catch((err: Error) => {
-    dialog.showErrorBox('SimRail Controllers could not start', err.message);
+    dialog.showErrorBox(text().couldNotStart, err.message);
     app.exit(1);
   });
 }

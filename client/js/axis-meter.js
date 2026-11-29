@@ -1,4 +1,5 @@
 import { ANALOG_MAX, DEFAULT_TOLERANCE, resolveAnalog } from './axis-mapping.js';
+import { t } from './i18n.js';
 
 const fraction = (raw) => Math.min(Math.max(raw / ANALOG_MAX, 0), 1);
 const percent = (f) => `${(f * 100).toFixed(3)}%`;
@@ -35,12 +36,13 @@ export class AxisMeter {
       if (![area.from, area.to].every(Number.isFinite)) return;
       const lo = fraction(Math.min(area.from, area.to));
       const hi = fraction(Math.max(area.from, area.to));
-      marks.push({ kind: 'area', index, el: this.#mark('meter-area', lo, hi, `Area ${index + 1}`) });
+      marks.push({ kind: 'area', index, el: this.#mark('meter-area', lo, hi, t('mapping.area', { n: index + 1 })) });
     });
     (binding?.notches ?? []).forEach((notch, index) => {
       if (!Number.isFinite(notch.position)) return;
-      const t = Number.isFinite(tolerance) ? tolerance : 0;
-      const el = this.#mark('meter-notch', fraction(notch.position - t), fraction(notch.position + t), `Notch ${index + 1}`);
+      const tol = Number.isFinite(tolerance) ? tolerance : 0;
+      const title = t('mapping.notch', { n: index + 1 });
+      const el = this.#mark('meter-notch', fraction(notch.position - tol), fraction(notch.position + tol), title);
       marks.push({ kind: 'notch', index, el });
     });
 

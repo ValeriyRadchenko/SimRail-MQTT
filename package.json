@@ -18,6 +18,7 @@
     "app": "npm run build && electron .",
     "dist": "npm run build && electron-builder",
     "fake-simrail": "node --disable-warning=DEP0180 --import ./server/ts-node-register.js tools/fake-simrail.ts",
+    "check-translations": "node --disable-warning=DEP0180 --import ./server/ts-node-register.js tools/check-translations.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

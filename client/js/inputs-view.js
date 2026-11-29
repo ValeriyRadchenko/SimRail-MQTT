@@ -1,21 +1,11 @@
-import { groupLabel, humanize } from './humanize.js';
+import { groupHeading, groupLabel, humanize } from './humanize.js';
+import { t } from './i18n.js';
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const SOURCE_BADGE = {
-  catalog: {
-    text: 'Wiki catalogue',
-    title:
-      'SimRail has not reported its topics yet, so this list comes from the SimRail wiki. ' +
-      'Topics are a best guess until the game is connected.',
-  },
-  live: { text: 'Live from SimRail', title: 'Topics reported by the running game (request_topics).' },
-  stale: {
-    text: 'From last session',
-    title: 'Topics reported by SimRail before it disconnected. They are refreshed on reconnect.',
-  },
-};
+/** Where the list comes from: the badge's text and tooltip (i18n keys inputs.source.<key>…). */
+const SOURCE_BADGES = new Set(['catalog', 'live', 'stale']);
 
 /** The "Inputs" column: grouped, filterable list of MQTT input elements. */
 export class InputsView {
@@ -56,7 +46,9 @@ export class InputsView {
     this.#items = items.map((item) => {
       const title = humanize(item.name);
       const groupTitle = groupLabel(item.group);
-      const search = [title, item.name, item.topic, groupTitle, ...(item.vehicles ?? [])].join(' ').toLowerCase();
+      const search = [title, item.name, item.topic, groupTitle, groupHeading(groupTitle), ...(item.vehicles ?? [])]
+        .join(' ')
+        .toLowerCase();
       return { ...item, title, groupTitle, search };
     });
 
@@ -79,11 +71,10 @@ export class InputsView {
   #renderBadge() {
     const { source: el } = this.#els;
     const key = this.#source === 'live' && !this.#connected ? 'stale' : this.#source;
-    const badge = SOURCE_BADGE[key];
-    el.hidden = !badge;
-    if (!badge) return;
-    el.textContent = badge.text;
-    el.title = badge.title;
+    el.hidden = !SOURCE_BADGES.has(key);
+    if (el.hidden) return;
+    el.textContent = t(`inputs.source.${key}`);
+    el.title = t(`inputs.source.${key}.title`);
     el.dataset.source = this.#source;
     el.dataset.connected = String(this.#connected);
   }
@@ -104,9 +95,8 @@ export class InputsView {
     count.textContent = this.#query ? `${visible.length} / ${this.#items.length}` : String(this.#items.length);
 
     if (visible.length === 0) {
-      list.innerHTML = `<p class="list-empty">${
-        this.#items.length ? `No inputs match “${escapeHtml(this.#query)}”.` : 'No inputs available.'
-      }</p>`;
+      const text = this.#items.length ? t('inputs.noMatch', { query: this.#query }) : t('inputs.none');
+      list.innerHTML = `<p class="list-empty">${escapeHtml(text)}</p>`;
       return;
     }
 
@@ -118,9 +108,10 @@ export class InputsView {
     }
 
     let html = '';
-    for (const [title, items] of groups) {
+    for (const [group, items] of groups) {
       if (items.length === 0) continue;
-      html +=`<div class="group" role="group" aria-label="${escapeHtml(title)}">`;
+      const title = groupHeading(group);
+      html += `<div class="group" role="group" aria-label="${escapeHtml(title)}">`;
       html += `<div class="group-header"><span>${escapeHtml(title)}</span><span class="count">${items.length}</span></div>`;
       for (const item of items) {
         const index = this.#items.indexOf(item);

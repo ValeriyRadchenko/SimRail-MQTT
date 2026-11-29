@@ -15,6 +15,8 @@ export interface MqttStatus {
   broker: string;
   /** Last connection problem, if any. */
   error?: string;
+  /** Set for the problems the UI words itself, in the user's language (`error` is in English). */
+  errorCode?: 'broker-unreachable';
 }
 
 export interface Trainset {

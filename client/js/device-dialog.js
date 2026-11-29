@@ -17,6 +17,7 @@ import {
   unknownReason,
 } from './devices.js';
 import { featureHint, featureOptionsHtml, featureTitle } from './features.js';
+import { quote, t } from './i18n.js';
 import { ModalForm, fieldValue, readNumber } from './joystick-dialogs.js';
 
 const escapeHtml = (s) =>
@@ -195,7 +196,7 @@ export class DeviceDialog extends ModalForm {
     if (!device) this.#syncRules();
     this.#normalizeInputs();
 
-    this.$('title').textContent = device ? device.name : 'New virtual device';
+    this.$('title').textContent = device ? device.name : t('deviceDialog.newTitle');
     this.$('subtitle').textContent = locomotive;
     this.$('name').value = this.#draft.name;
     this.$('type').value = this.#draft.type;
@@ -325,7 +326,7 @@ export class DeviceDialog extends ModalForm {
   #fillCombinations() {
     const count = this.#draft.inputs.length;
     if (count > MAX_COMBINATION_BUTTONS) {
-      this.setError(`All combinations is for up to ${MAX_COMBINATION_BUTTONS} buttons (16 rules).`);
+      this.setError(t('deviceDialog.tooManyForCombinations', { max: MAX_COMBINATION_BUTTONS, rules: 2 ** MAX_COMBINATION_BUTTONS }));
       return;
     }
     const previous = this.#draft.rules;
@@ -360,7 +361,7 @@ export class DeviceDialog extends ModalForm {
 
   async #remove() {
     const { device, locomotive } = this.#ctx;
-    if (!window.confirm(`Remove the virtual device "${device.name}" from ${locomotive}?`)) return;
+    if (!window.confirm(t('deviceDialog.confirmRemove', { name: quote(device.name), locomotive }))) return;
     await this.send(() => this.#onSave({ kind: 'remove-device', id: device.id }));
   }
 
@@ -369,38 +370,38 @@ export class DeviceDialog extends ModalForm {
     const d = this.#draft;
     const { locomotive } = this.#ctx;
     const { roles } = this.#type();
-    if (!d.feature) return { error: 'Choose the feature this device drives.' };
+    if (!d.feature) return { error: t('deviceDialog.featureMissing') };
 
-    if (d.type === 'stepper' && !d.inputs[0]) return { error: 'Choose the Up button.' };
+    if (d.type === 'stepper' && !d.inputs[0]) return { error: t('deviceDialog.upMissing', { role: roles[0] }) };
     const missing = d.inputs.findIndex((i) => !i);
-    if (d.type !== 'stepper' && missing >= 0) return { error: `Choose a button for ${roles[missing]}, or remove it.` };
-    if (d.inputs.length === 0) return { error: 'Add a button.' };
+    if (d.type !== 'stepper' && missing >= 0) return { error: t('deviceDialog.buttonMissing', { role: roles[missing] }) };
+    if (d.inputs.length === 0) return { error: t('deviceDialog.noButtons') };
     for (const [i, input] of d.inputs.entries()) {
       const twin = d.inputs.findIndex((other, j) => j > i && sameInput(input, other));
-      if (twin >= 0) return { error: `${roles[i]} and ${roles[twin]} are the same button.` };
+      if (twin >= 0) return { error: t('deviceDialog.sameButton', { a: roles[i], b: roles[twin] }) };
     }
     const inputs = d.inputs.filter(Boolean);
     const base = { id: d.id, locomotive, name: d.name.trim() || featureTitle(d.feature), type: d.type, feature: d.feature, inputs };
 
     if (d.type === 'combo') {
-      if (d.rules.length === 0) return { error: 'Add a rule: which buttons send which value.' };
+      if (d.rules.length === 0) return { error: t('deviceDialog.noRules') };
       const bad = d.rules.findIndex((r) => r.value !== null && !Number.isFinite(r.value));
-      if (bad >= 0) return { error: `Rule ${bad + 1}: the value is not a number (leave it empty to send nothing).` };
-      if (d.rules.every((r) => r.value === null)) return { error: 'Give at least one rule a value to send.' };
+      if (bad >= 0) return { error: t('deviceDialog.ruleValueInvalid', { n: bad + 1 }) };
+      if (d.rules.every((r) => r.value === null)) return { error: t('deviceDialog.rulesAllEmpty') };
       return { device: { ...base, rules: d.rules.map((r) => ({ when: [...r.when], value: r.value })) } };
     }
     if (d.type === 'stepper') {
       const { positions, error } = parsePositions(d.positionsText);
-      if (error) return { error: `Positions: ${error}` };
+      if (error) return { error: t('deviceDialog.positionsInvalid', { error }) };
       return { device: { ...base, positions, wrap: d.wrap, repeat: d.repeat } };
     }
-    for (const [field, label] of [['onPress', 'On press'], ['onRelease', 'On release']]) {
-      if (d[field] !== null && !Number.isFinite(d[field])) return { error: `${label}: enter a number, or leave it empty.` };
+    for (const field of ['onPress', 'onRelease']) {
+      if (d[field] !== null && !Number.isFinite(d[field])) return { error: t(`deviceDialog.${field}Invalid`) };
     }
-    if (d.onPress === null && d.onRelease === null) return { error: 'Enter a value to send on press, on release, or both.' };
-    if (!Number.isFinite(d.rest)) return { error: 'Enter the rest value.' };
+    if (d.onPress === null && d.onRelease === null) return { error: t('deviceDialog.pulseNothing') };
+    if (!Number.isFinite(d.rest)) return { error: t('deviceDialog.restMissing') };
     if (!Number.isInteger(d.durationMs) || d.durationMs < PULSE_MIN_MS || d.durationMs > PULSE_MAX_MS) {
-      return { error: `The pulse lasts from ${PULSE_MIN_MS} to ${PULSE_MAX_MS} ms (whole milliseconds).` };
+      return { error: t('deviceDialog.durationInvalid', { min: PULSE_MIN_MS, max: PULSE_MAX_MS }) };
     }
     return { device: { ...base, onPress: d.onPress, onRelease: d.onRelease, rest: d.rest, durationMs: d.durationMs } };
   }
@@ -409,7 +410,7 @@ export class DeviceDialog extends ModalForm {
 
   #renderFeature() {
     const feature = this.#feature();
-    this.$('feature-hint').textContent = feature ? featureHint(feature) : 'The SimRail input this device drives.';
+    this.$('feature-hint').textContent = feature ? featureHint(feature) : t('deviceDialog.featureHint');
     this.$('description-box').hidden = !feature?.description;
     this.$('description').textContent = feature?.description ?? '';
     this.$('positions-from-description').disabled = !positionsFromRange(feature?.range);
@@ -444,7 +445,7 @@ export class DeviceDialog extends ModalForm {
       .map((j) => {
         const buttons = j.channels.map((kind, i) => (kind === 'button' ? i : -1)).filter((i) => i >= 0);
         if (buttons.length === 0) return '';
-        const name = j.state === 'open' ? j.name : `${j.name} (not read)`;
+        const name = j.state === 'open' ? j.name : t('deviceDialog.joystickNotRead', { name: j.name });
         // The joystick's name too: a closed <select> shows only the option.
         const options = buttons.map((channel) => option({ joystick: j.port, channel }, `${j.name} · ${channelLabel(j, channel)}`));
         return `<optgroup label="${escapeHtml(name)}">${options.join('')}</optgroup>`;
@@ -460,9 +461,11 @@ export class DeviceDialog extends ModalForm {
 
   #sourceLabel(input) {
     const joystick = this.#joysticks.find((j) => j.port === input.joystick);
-    if (!joystick) return `${input.joystick} · channel ${input.channel + 1} (not connected)`;
+    if (!joystick) return t('deviceDialog.sourceAbsent', { joystick: input.joystick, n: input.channel + 1 });
     const label = channelLabel(joystick, input.channel);
-    return joystick.channels[input.channel] === 'button' ? `${joystick.name} · ${label}` : `${joystick.name} · ${label} (not a button)`;
+    return joystick.channels[input.channel] === 'button'
+      ? `${joystick.name} · ${label}`
+      : t('deviceDialog.sourceNotButton', { joystick: joystick.name, channel: label });
   }
 
   #renderInputs() {
@@ -481,15 +484,17 @@ export class DeviceDialog extends ModalForm {
     this.$('inputs').innerHTML = inputs
       .map((input, i) => {
         const optional = type === 'stepper' && i > 0;
-        const none = optional ? '<option value="">None</option>' : '<option value="">Choose a button…</option>';
+        const none = `<option value="">${escapeHtml(t(optional ? 'deviceDialog.noButton' : 'deviceDialog.chooseButton'))}</option>`;
         const detecting = this.#detecting === i;
+        const role = escapeHtml(roles[i]);
+        const remove = escapeHtml(t('deviceDialog.removeButton', { role: roles[i] }));
         return (
-          `<tr data-index="${i}"><td class="device-role">${roles[i]}</td>` +
-          `<td><select data-field="source" aria-label="${roles[i]} button">${none}${options}</select></td>` +
+          `<tr data-index="${i}"><td class="device-role">${role}</td>` +
+          `<td><select data-field="source" aria-label="${escapeHtml(t('deviceDialog.buttonLabel', { role: roles[i] }))}">${none}${options}</select></td>` +
           `<td><button type="button" class="btn btn-small btn-ghost" data-action="detect" aria-pressed="${detecting}"` +
-          ` title="Press a button on a joystick to pick it">${detecting ? 'Press a button…' : 'Detect'}</button></td>` +
+          ` title="${escapeHtml(t('deviceDialog.detectTitle'))}">${escapeHtml(t(detecting ? 'deviceDialog.detecting' : 'deviceDialog.detect'))}</button></td>` +
           `<td><span class="pill" data-role="input-state">—</span></td>` +
-          `<td>${removable ? `<button type="button" class="icon-btn" data-action="delete" aria-label="Remove ${roles[i]}" title="Remove ${roles[i]}">✕</button>` : ''}</td></tr>`
+          `<td>${removable ? `<button type="button" class="icon-btn" data-action="delete" aria-label="${remove}" title="${remove}">✕</button>` : ''}</td></tr>`
         );
       })
       .join('');
@@ -499,16 +504,17 @@ export class DeviceDialog extends ModalForm {
 
     const notes = [];
     if (!this.#joysticks.some((j) => j.state === 'open' && j.channels.includes('button'))) {
-      notes.push('No joystick with buttons is being read: turn on Read for one in the Joysticks tab.');
+      notes.push(t('deviceDialog.noButtonsRead'));
     } else if (this.#detecting >= 0) {
-      notes.push(`Press the button for ${roles[this.#detecting]} on any joystick being read.`);
+      notes.push(t('deviceDialog.pressFor', { role: roles[this.#detecting] }));
     }
     for (const input of inputs) {
       if (!input) continue;
+      const source = this.#sourceLabel(input);
       const binding = this.#ctx.bindings.find((b) => sameInput(b, input));
-      if (binding) notes.push(`${this.#sourceLabel(input)} also drives ${featureTitle(binding.feature)} directly; both are sent.`);
+      if (binding) notes.push(t('deviceDialog.alsoAssigned', { source, feature: featureTitle(binding.feature) }));
       const others = this.#ctx.devices.filter((d) => d.id !== this.#draft.id && d.inputs.some((i) => sameInput(i, input)));
-      if (others.length) notes.push(`${this.#sourceLabel(input)} is also in ${others.map((d) => `“${d.name}”`).join(', ')}.`);
+      if (others.length) notes.push(t('deviceDialog.alsoInDevices', { source, devices: others.map((d) => quote(d.name)).join(', ') }));
     }
     this.$('inputs-hint').textContent = notes.join(' ');
     this.$('inputs-hint').hidden = notes.length === 0;
@@ -519,22 +525,31 @@ export class DeviceDialog extends ModalForm {
     const { inputs, rules, type } = this.#draft;
     if (type !== 'combo') return;
     const { roles } = this.#type();
-    const heads = inputs.map((input, i) => `<th title="${escapeHtml(input ? this.#sourceLabel(input) : 'No button chosen')}">${roles[i]}</th>`);
-    this.$('rules-head').innerHTML = `<tr><th>#</th>${heads.join('')}<th>Send</th><th><span class="sr-only">Remove</span></th></tr>`;
+    const heads = inputs.map(
+      (input, i) =>
+        `<th title="${escapeHtml(input ? this.#sourceLabel(input) : t('deviceDialog.noButtonChosen'))}">${escapeHtml(roles[i])}</th>`,
+    );
+    this.$('rules-head').innerHTML =
+      `<tr><th>#</th>${heads.join('')}<th>${escapeHtml(t('deviceDialog.send'))}</th>` +
+      `<th><span class="sr-only">${escapeHtml(t('common.remove'))}</span></th></tr>`;
     const conditionOptions = Object.entries(CONDITIONS)
-      .map(([value, label]) => `<option value="${value}">${label}</option>`)
+      .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`)
       .join('');
+    const nothing = escapeHtml(t('common.nothing'));
     this.$('rules').innerHTML = rules
       .map((rule, r) => {
+        const n = r + 1;
         const cells = rule.when.map(
           (_, i) =>
-            `<td><select data-condition="${i}" aria-label="Rule ${r + 1}: ${roles[i]}">${conditionOptions}</select></td>`,
+            `<td><select data-condition="${i}" aria-label="${escapeHtml(t('deviceDialog.ruleCondition', { n, role: roles[i] }))}">` +
+            `${conditionOptions}</select></td>`,
         );
+        const remove = escapeHtml(t('deviceDialog.removeRule', { n }));
         return (
-          `<tr data-index="${r}"><td class="num">${r + 1}</td>${cells.join('')}` +
-          `<td><input type="number" step="any" data-field="value" value="${optionalValue(rule.value)}" placeholder="nothing"` +
-          ` aria-label="Rule ${r + 1}: value to send" /></td>` +
-          `<td><button type="button" class="icon-btn" data-action="delete" aria-label="Remove rule ${r + 1}" title="Remove rule ${r + 1}">✕</button></td></tr>`
+          `<tr data-index="${r}"><td class="num">${n}</td>${cells.join('')}` +
+          `<td><input type="number" step="any" data-field="value" value="${optionalValue(rule.value)}" placeholder="${nothing}"` +
+          ` aria-label="${escapeHtml(t('deviceDialog.ruleValue', { n }))}" /></td>` +
+          `<td><button type="button" class="icon-btn" data-action="delete" aria-label="${remove}" title="${remove}">✕</button></td></tr>`
         );
       })
       .join('');
@@ -554,7 +569,7 @@ export class DeviceDialog extends ModalForm {
     const input = this.$('positions');
     input.toggleAttribute('aria-invalid', Boolean(error) && this.#draft.positionsText.trim() !== '');
     preview.innerHTML = error
-      ? `<span class="muted">${escapeHtml(this.#draft.positionsText.trim() ? error : 'e.g. 0, 1, 2 or 0..7 (whole numbers from 0 to 7)')}</span>`
+      ? `<span class="muted">${escapeHtml(this.#draft.positionsText.trim() ? error : t('deviceDialog.positionsExample'))}</span>`
       : positions.map((p) => `<span class="position" data-value="${p}">${escapeHtml(formatValue(p))}</span>`).join('');
     this.#renderLive();
   }
@@ -567,7 +582,7 @@ export class DeviceDialog extends ModalForm {
     this.$('inputs').querySelectorAll('[data-role="input-state"]').forEach((pill, i) => {
       const input = d.inputs[i];
       const state = states[i];
-      pill.textContent = state === null ? '—' : state ? 'Pressed' : 'Released';
+      pill.textContent = state === null ? '—' : t(state ? 'common.pressed' : 'common.released');
       pill.dataset.on = String(state === true);
       pill.title = input && state === null ? unknownReason(this.#joysticks.find((j) => j.port === input.joystick), input.channel) : '';
     });
@@ -577,20 +592,24 @@ export class DeviceDialog extends ModalForm {
     // A step switch's Down is optional; every other button is needed.
     const missing = d.inputs.findIndex((input, i) => !input && !(d.type === 'stepper' && i > 0));
     const pressedText = () =>
-      d.inputs.map((input, i) => (input ? `${roles[i]} ${states[i] ? 'pressed' : 'released'}` : null)).filter(Boolean).join(' · ');
+      d.inputs
+        .map((input, i) => (input ? t(states[i] ? 'deviceDialog.rolePressed' : 'deviceDialog.roleReleased', { role: roles[i] }) : null))
+        .filter(Boolean)
+        .join(' · ');
     let index = -1;
 
     if (missing >= 0) {
-      readout.textContent = `Choose the button for ${roles[missing]}: pick it from the list, or press Detect and then the button.`;
+      readout.textContent = t('deviceDialog.chooseButtonFor', { role: roles[missing] });
     } else if (d.inputs.some((input, i) => input && states[i] === null)) {
-      readout.textContent = 'Not all chosen buttons are being read, so there is no live preview.';
+      readout.textContent = t('deviceDialog.noPreview');
     } else if (d.type === 'combo') {
       index = matchRule(d.rules, states);
       const rule = d.rules[index];
+      const buttons = pressedText();
       readout.dataset.kind = rule && rule.value !== null ? 'value' : 'note';
-      if (!rule) readout.textContent = `${pressedText()}: no rule matches, nothing is sent`;
-      else if (rule.value === null) readout.textContent = `${pressedText()} → rule ${index + 1}: sends nothing`;
-      else readout.textContent = `${pressedText()} → rule ${index + 1} → ${formatValue(rule.value)}`;
+      if (!rule) readout.textContent = t('deviceDialog.previewNoRule', { buttons });
+      else if (rule.value === null) readout.textContent = t('deviceDialog.previewSendsNothing', { buttons, n: index + 1 });
+      else readout.textContent = t('deviceDialog.previewValue', { buttons, n: index + 1, value: formatValue(rule.value) });
     } else {
       readout.dataset.kind = 'value';
       readout.textContent = pressedText();
@@ -607,12 +626,11 @@ export class DeviceDialog extends ModalForm {
     const gameEl = this.$('position-game');
     if (d.type !== 'stepper') gameEl.textContent = '';
     else if (game === null) {
-      gameEl.textContent = this.#ctx.device?.feature === d.feature
-        ? 'In game: not known yet (SimRail not connected, or this train has no such input).'
-        : 'The position in game shows here once the device is saved.';
+      gameEl.textContent = t(this.#ctx.device?.feature === d.feature ? 'deviceDialog.gameUnknown' : 'deviceDialog.gameAfterSave');
     } else {
-      const where = at >= 0 ? `position ${at + 1} of ${positions.length}` : 'between positions';
-      gameEl.textContent = `In game: ${formatValue(game)}${positions ? ` · ${where}` : ''}`;
+      const value = t('testing.gameValue', { value: formatValue(game) });
+      const where = at >= 0 ? t('device.positionOf', { n: at + 1, count: positions.length }) : t('device.betweenPositions');
+      gameEl.textContent = positions ? `${value} · ${where}` : value;
     }
   }
 

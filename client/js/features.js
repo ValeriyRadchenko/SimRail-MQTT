@@ -1,6 +1,7 @@
 // Features: the SimRail inputs a joystick channel or a virtual device can drive on a locomotive.
 
-import { groupLabel, humanize } from './humanize.js';
+import { groupHeading, groupLabel, humanize } from './humanize.js';
+import { t } from './i18n.js';
 import { inferRange } from './value-range.js';
 
 const escapeHtml = (s) =>
@@ -55,11 +56,11 @@ export function featureOptionsHtml(features) {
     groups.get(f.groupTitle).push(f);
   }
   return (
-    '<option value="">Choose a feature…</option>' +
+    `<option value="">${escapeHtml(t('feature.choose'))}</option>` +
     [...groups]
       .map(
         ([group, list]) =>
-          `<optgroup label="${escapeHtml(group)}">` +
+          `<optgroup label="${escapeHtml(groupHeading(group))}">` +
           list.map((f) => `<option value="${escapeHtml(f.topic)}">${escapeHtml(f.title)}</option>`).join('') +
           '</optgroup>',
       )
@@ -70,5 +71,6 @@ export function featureOptionsHtml(features) {
 /** "physics_input_163/cabin_light · values from 0 to 2" */
 export function featureHint(feature) {
   const { range } = feature;
-  return `${feature.topic} · ${range.documented ? `values from ${range.min} to ${range.max}` : 'range not documented'}`;
+  const values = range.documented ? t('feature.values', { min: range.min, max: range.max }) : t('feature.rangeNotDocumented');
+  return `${feature.topic} · ${values}`;
 }

@@ -2,40 +2,61 @@
 // "devices"). The server sends what server/src/devices/ computes; this copy shows the same in the
 // browser, including for edits not saved yet. Keep them in step.
 
+import { t } from './i18n.js';
+
 /** Per type: what it is called, what it does, and its inputs (min–max, and their names). */
 export const DEVICE_TYPES = {
   combo: {
-    title: 'Button combination',
-    summary:
-      'Several buttons give one value together. Each rule is a combination of pressed and released ' +
-      'buttons and the value it sends; the first matching rule wins. A rule without a value sends ' +
-      'nothing, and so does no matching rule: the game keeps its value.',
+    get title() {
+      return t('deviceType.combo');
+    },
+    get summary() {
+      return t('deviceType.combo.summary');
+    },
     min: 1,
     max: 6,
     roles: ['A', 'B', 'C', 'D', 'E', 'F'],
   },
   stepper: {
-    title: 'Step switch',
-    summary:
-      'Up and Down move a multi-position switch one position from where it is in game (the value ' +
-      'is read from SimRail). With only Up and Wrap on, one button cycles through the positions, or ' +
-      'toggles between two.',
+    get title() {
+      return t('deviceType.stepper');
+    },
+    get summary() {
+      return t('deviceType.stepper.summary');
+    },
     min: 1,
     max: 2,
-    roles: ['Up', 'Down'],
+    get roles() {
+      return [t('device.role.up'), t('device.role.down')];
+    },
   },
   pulse: {
-    title: 'Pulse',
-    summary:
-      'Pressing (or releasing) the button sends a value for a moment, then the rest value. A ' +
-      'latching toggle switch can work an impulse button in game, or a pair of on/off requests.',
+    get title() {
+      return t('deviceType.pulse');
+    },
+    get summary() {
+      return t('deviceType.pulse.summary');
+    },
     min: 1,
     max: 1,
-    roles: ['Button'],
+    get roles() {
+      return [t('device.role.button')];
+    },
   },
 };
 
-export const CONDITIONS = { pressed: 'Pressed', released: 'Released', any: 'Any' };
+/** A rule's condition per button, and how it is shown. */
+export const CONDITIONS = {
+  get pressed() {
+    return t('common.pressed');
+  },
+  get released() {
+    return t('common.released');
+  },
+  get any() {
+    return t('device.condition.any');
+  },
+};
 
 /** Mirrors PULSE_MIN_MS / PULSE_MAX_MS in server/src/settings/schema.ts. */
 export const PULSE_MIN_MS = 50;
@@ -60,10 +81,10 @@ export function buttonState(joystick, latest, channel) {
 
 /** Why buttonState() is null, for a tooltip. */
 export function unknownReason(joystick, channel) {
-  if (!joystick) return 'Not connected';
-  if (joystick.state !== 'open') return `${joystick.name} is not being read`;
-  if (joystick.channels[channel] !== 'button') return 'Not a button channel';
-  return 'No value yet';
+  if (!joystick) return t('device.unknown.absent');
+  if (joystick.state !== 'open') return t('device.unknown.notRead', { name: joystick.name });
+  if (joystick.channels[channel] !== 'button') return t('device.unknown.notButton');
+  return t('device.unknown.noValue');
 }
 
 /** Index of the first rule matching the buttons' states (true = pressed), or -1. */
@@ -98,17 +119,17 @@ export function parsePositions(text) {
     const range = token.match(/^(-?\d+)\.\.(-?\d+)$/);
     if (range) {
       const [from, to] = [Number(range[1]), Number(range[2])].sort((a, b) => a - b);
-      if (to - from >= MAX_POSITIONS) return { error: `${token} has more than ${MAX_POSITIONS} positions.` };
+      if (to - from >= MAX_POSITIONS) return { error: t('positions.rangeTooLong', { range: token, max: MAX_POSITIONS }) };
       for (let v = from; v <= to; v++) values.push(v);
     } else if (token !== '' && Number.isFinite(Number(token))) {
       values.push(Number(token));
     } else {
-      return { error: `"${token}" is not a number (or a range like 0..7).` };
+      return { error: t('positions.notANumber', { token }) };
     }
   }
   const positions = [...new Set(values)].sort((a, b) => a - b);
-  if (positions.length < 2) return { error: 'Enter at least 2 positions, e.g. 0, 1, 2 or 0..7.' };
-  if (positions.length > MAX_POSITIONS) return { error: `At most ${MAX_POSITIONS} positions.` };
+  if (positions.length < 2) return { error: t('positions.tooFew') };
+  if (positions.length > MAX_POSITIONS) return { error: t('positions.tooMany', { max: MAX_POSITIONS }) };
   return { positions };
 }
 

@@ -6,6 +6,8 @@
 // The server sends what server/src/joysticks/mapping.ts computes; this copy shows the same in the
 // browser, including for edits not saved yet. Keep them in step.
 
+import { t } from './i18n.js';
+
 /** Top of an Arduino's analogRead() range (10-bit). */
 export const ANALOG_MAX = 1023;
 export const DEFAULT_TOLERANCE = 20;
@@ -46,7 +48,16 @@ export function formatValue(value) {
   return Number.isFinite(value) ? String(Number(value.toFixed(3)) || 0) : '?';
 }
 
-/** "Axis 1", "Button 3", "Hat 1 up" — named by the server (joystick.labels). */
+/** How the server names channels (server/src/joysticks/mask.ts, controllers.ts). */
+const SERVER_LABEL = /^(Axis|Button|Hat) (\d+)(?: (up|right|down|left))?$/;
+
+/** "Axis 1", "Button 3", "Hat 1 up": named by the server (joystick.labels), shown in the user's language. */
 export function channelLabel(joystick, index) {
-  return joystick.labels?.[index] ?? `Channel ${index + 1}`;
+  const label = joystick.labels?.[index];
+  if (label === undefined) return t('channel.fallback', { n: index + 1 });
+  const match = label.match(SERVER_LABEL);
+  if (!match) return label;
+  const [, kind, n, direction] = match;
+  if (kind === 'Hat') return direction ? t(`channel.hat.${direction}`, { n }) : label;
+  return t(kind === 'Axis' ? 'channel.axis' : 'channel.button', { n });
 }

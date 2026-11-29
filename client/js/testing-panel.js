@@ -1,8 +1,9 @@
-import { groupLabel, humanize } from './humanize.js';
+import { groupHeading, groupLabel, humanize } from './humanize.js';
+import { getLanguage, t } from './i18n.js';
 import { readStored, store } from './storage.js';
 import { DEFAULT_RANGE, describeValue, inferRange, roundToStep } from './value-range.js';
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const timeFormat = new Intl.DateTimeFormat(getLanguage(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 /** Minimum gap between values sent while dragging (20 per second). */
 const LIVE_INTERVAL_MS = 50;
 const LIVE_PREF_KEY = 'simrail.slider.live';
@@ -158,7 +159,7 @@ export class TestingPanel {
     const sameTopic = this.#item?.topic === item.topic;
     this.#item = item;
     element.textContent = humanize(item.name);
-    group.textContent = groupLabel(item.group);
+    group.textContent = groupHeading(groupLabel(item.group));
     topic.value = item.topic;
     // Forget the previous input's game value before its range is computed.
     if (!sameTopic) this.#game = null;
@@ -295,7 +296,7 @@ export class TestingPanel {
       ...variants.map((v, i) => {
         const option = document.createElement('option');
         option.value = String(i);
-        option.textContent = v.vehicles.join(', ') + (v.correction ? ' (corrected)' : '');
+        option.textContent = v.vehicles.join(', ') + (v.correction ? ` ${t('testing.corrected')}` : '');
         return option;
       }),
     );
@@ -304,9 +305,9 @@ export class TestingPanel {
     description.textContent = current?.description ?? '';
     description.hidden = !current;
     const notes = [];
-    if (current?.correction) notes.push(`Corrected from the wiki: ${current.correction}`);
+    if (current?.correction) notes.push(t('testing.correctedFromWiki', { correction: current.correction }));
     // With a single description, list the vehicles; with several, the picker already shows them.
-    if (variants.length < 2 && item?.vehicles?.length) notes.push(`Vehicles: ${item.vehicles.join(', ')}`);
+    if (variants.length < 2 && item?.vehicles?.length) notes.push(t('testing.vehicles', { vehicles: item.vehicles.join(', ') }));
     meta.textContent = notes.join(' · ');
     details.hidden = !current && !meta.textContent;
 
@@ -318,7 +319,7 @@ export class TestingPanel {
   #renderMeaning() {
     const { meaning } = this.#els;
     if (!this.#range.documented) {
-      meaning.textContent = 'Range not documented: set min and max';
+      meaning.textContent = t('testing.rangeNotDocumented');
       meaning.dataset.kind = 'note';
       return;
     }
@@ -335,24 +336,24 @@ export class TestingPanel {
       return;
     }
     if (!this.#context.mqttConnected) {
-      game.textContent = 'In game: not connected';
+      game.textContent = t('testing.gameNotConnected');
       game.title = '';
     } else if (!this.#game) {
-      game.textContent = 'In game: no value reported yet';
+      game.textContent = t('testing.gameNoValue');
       game.title = '';
     } else {
-      game.textContent = `In game: ${this.#game.value}`;
-      game.title = `Reported at ${timeFormat.format(new Date(this.#game.receivedAt))}`;
+      game.textContent = t('testing.gameValue', { value: this.#game.value });
+      game.title = t('testing.reportedAt', { time: timeFormat.format(new Date(this.#game.receivedAt)) });
     }
   }
 
   /** Why sending is unavailable, or null when it can be used. */
   #blocker() {
     const { serverOnline, mqttConnected, mqttError } = this.#context;
-    if (!serverOnline) return 'Local server is offline. Reconnecting…';
-    if (!mqttConnected) return `Waiting for SimRail. ${mqttError ?? 'Start a session with MQTT enabled to apply values.'}`;
-    if (!this.#els.topic.value.trim()) return 'Pick an input from the list, or type a topic.';
-    if (this.#readValue() === null) return 'Enter a number to send.';
+    if (!serverOnline) return t('testing.blockedOffline');
+    if (!mqttConnected) return t('testing.blockedWaiting', { reason: mqttError ?? t('testing.startSession') });
+    if (!this.#els.topic.value.trim()) return t('testing.blockedNoTopic');
+    if (this.#readValue() === null) return t('testing.blockedNoValue');
     return null;
   }
 
@@ -360,7 +361,7 @@ export class TestingPanel {
     const blocker = this.#blocker();
     this.#els.apply.disabled = this.#busy || blocker !== null;
     this.#els.hint.textContent =
-      blocker ?? (this.#els.live.checked ? 'Drag the slider to send, or type a value and press Enter.' : 'Press Enter or Apply to send.');
+      blocker ?? t(this.#els.live.checked ? 'testing.hintLive' : 'testing.hintApply');
   }
 
   // ---------- sending ----------
@@ -409,8 +410,8 @@ export class TestingPanel {
       const time = timeFormat.format(new Date());
       this.#els.result.dataset.ok = String(result.ok);
       this.#els.result.textContent = result.ok
-        ? `${time}  Sent ${value} → ${topic}`
-        : `${time}  Failed to send ${value} → ${topic}: ${result.error ?? 'unknown error'}`;
+        ? t('testing.sent', { time, value, topic })
+        : t('testing.sendFailed', { time, value, topic, error: result.error ?? t('testing.unknownError') });
     }
     return result.ok;
   }

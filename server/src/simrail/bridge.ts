@@ -100,11 +100,15 @@ export class SimRailBridge extends EventEmitter<BridgeEvents> {
       this.setTrainset({ name: null, vehicleDesignation: null });
     });
     client.on('error', (err) => {
-      const error =
-        (err as NodeJS.ErrnoException).code === 'ECONNREFUSED'
-          ? 'Broker not reachable. SimRail opens it only during a session, with MQTT enabled in Control options.'
-          : err.message;
-      this.setStatus({ state: this.status.state, error });
+      if ((err as NodeJS.ErrnoException).code === 'ECONNREFUSED') {
+        this.setStatus({
+          state: this.status.state,
+          error: 'Broker not reachable. SimRail opens it only during a session, with MQTT enabled in Control options.',
+          errorCode: 'broker-unreachable',
+        });
+      } else {
+        this.setStatus({ state: this.status.state, error: err.message });
+      }
     });
     client.on('message', (topic, payload, packet) => this.handleMessage(topic, payload, packet));
   }
@@ -235,8 +239,14 @@ export class SimRailBridge extends EventEmitter<BridgeEvents> {
 
   private setStatus(next: Omit<MqttStatus, 'broker'>): void {
     // A successful connection clears the last error; while waiting, keep showing it.
-    const error = next.state === 'connected' ? undefined : (next.error ?? this.status.error);
-    const status: MqttStatus = { state: next.state, broker: this.status.broker, ...(error ? { error } : {}) };
+    const { error, errorCode }: Pick<MqttStatus, 'error' | 'errorCode'> =
+      next.state === 'connected' ? {} : next.error ? next : this.status;
+    const status: MqttStatus = {
+      state: next.state,
+      broker: this.status.broker,
+      ...(error ? { error } : {}),
+      ...(error && errorCode ? { errorCode } : {}),
+    };
     if (status.state === this.status.state && status.error === this.status.error) return;
     if (status.state === 'connected') console.log(`[mqtt] connected to SimRail at ${status.broker}`);
     this.status = status;

@@ -10,6 +10,7 @@ import {
   resolveButton,
 } from './axis-mapping.js';
 import { featureHint, featureOptionsHtml } from './features.js';
+import { t } from './i18n.js';
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -72,7 +73,7 @@ export class ModalForm {
     try {
       const result = await request();
       if (result.ok) this.dialog.close();
-      else this.setError(result.error ?? 'Could not save.');
+      else this.setError(result.error ?? t('dialog.saveFailed'));
     } finally {
       this.#busy = false;
       this.$('save').disabled = false;
@@ -102,7 +103,7 @@ export class PortDialog extends ModalForm {
   open(joystick, settings, input) {
     this.#joystick = joystick;
     this.#settings = settings;
-    this.$('title').textContent = `${joystick.port} settings`;
+    this.$('title').textContent = t('portDialog.title', { port: joystick.port });
     this.$('subtitle').textContent = joystick.description ?? '';
     this.$('mask').value = settings.mask;
     this.$('mask').removeAttribute('aria-invalid');
@@ -118,12 +119,12 @@ export class PortDialog extends ModalForm {
     this.#joystick = joystick;
     const el = this.$('line');
     if (!input) {
-      const why = joystick.state === 'open' ? 'Nothing received yet.' : 'Nothing: the port is not being read.';
-      el.innerHTML = `<span class="muted">${why}</span>`;
+      const why = t(joystick.state === 'open' ? 'portDialog.nothingYet' : 'portDialog.notRead');
+      el.innerHTML = `<span class="muted">${escapeHtml(why)}</span>`;
     } else if (input.values) {
-      el.innerHTML = `<code>${escapeHtml(input.line)}</code> <span class="ok">matches the saved mask</span>`;
+      el.innerHTML = `<code>${escapeHtml(input.line)}</code> <span class="ok">${escapeHtml(t('portDialog.lineMatches'))}</span>`;
     } else {
-      el.innerHTML = `<code>${escapeHtml(input.line)}</code> <span class="warn">does not match the saved mask</span>`;
+      el.innerHTML = `<code>${escapeHtml(input.line)}</code> <span class="warn">${escapeHtml(t('portDialog.lineMismatch'))}</span>`;
     }
   }
 
@@ -131,8 +132,8 @@ export class PortDialog extends ModalForm {
     const mask = this.$('mask').value.trim();
     const baudRate = readNumber(this.$('baud'));
     this.$('mask').toggleAttribute('aria-invalid', mask === '');
-    if (mask === '') return this.setError('Enter a mask, e.g. {a,a}.');
-    if (!Number.isInteger(baudRate) || baudRate <= 0) return this.setError('Baud rate must be a whole number, e.g. 9600.');
+    if (mask === '') return this.setError(t('portDialog.maskMissing'));
+    if (!Number.isInteger(baudRate) || baudRate <= 0) return this.setError(t('portDialog.baudInvalid'));
     void this.send(() => this.#onSave({ kind: 'joystick', joystick: { ...this.#settings, mask, baudRate } }));
   }
 }
@@ -290,7 +291,7 @@ export class ChannelDialog extends ModalForm {
   async #remove() {
     const { joystick, channel, locomotive } = this.#ctx;
     const label = channelLabel(joystick, channel);
-    if (!window.confirm(`Remove what ${label} of ${joystick.name} does on ${locomotive}?`)) return;
+    if (!window.confirm(t('channelDialog.confirmRemove', { channel: label, joystick: joystick.name, locomotive }))) return;
     await this.send(() => this.#onSave({ kind: 'remove-binding', locomotive, joystick: joystick.port, channel }));
   }
 
@@ -298,25 +299,25 @@ export class ChannelDialog extends ModalForm {
   #collect() {
     const { joystick, channel, kind, locomotive } = this.#ctx;
     const d = this.#draft;
-    if (!d.feature) return { error: 'Choose the feature this channel drives.' };
+    if (!d.feature) return { error: t('channelDialog.featureMissing') };
     const base = { locomotive, joystick: joystick.port, channel, feature: d.feature };
 
     if (kind === 'button') {
       if (!Number.isFinite(d.pressed) || !Number.isFinite(d.released)) {
-        return { error: 'Enter numbers for pressed and released.' };
+        return { error: t('channelDialog.buttonValuesMissing') };
       }
       return { binding: { ...base, pressed: d.pressed, released: d.released } };
     }
 
-    if (!Number.isFinite(d.tolerance) || d.tolerance < 0) return { error: 'Tolerance must be 0 or more.' };
+    if (!Number.isFinite(d.tolerance) || d.tolerance < 0) return { error: t('channelDialog.toleranceInvalid') };
     for (const [i, n] of d.notches.entries()) {
-      if (![n.position, n.value].every(Number.isFinite)) return { error: `Notch ${i + 1}: enter a position and a value.` };
+      if (![n.position, n.value].every(Number.isFinite)) return { error: t('channelDialog.notchIncomplete', { n: i + 1 }) };
     }
     for (const [i, a] of d.areas.entries()) {
       if (![a.from, a.to, a.valueFrom, a.valueTo].every(Number.isFinite)) {
-        return { error: `Area ${i + 1}: fill in all four numbers.` };
+        return { error: t('channelDialog.areaIncomplete', { n: i + 1 }) };
       }
-      if (a.from === a.to) return { error: `Area ${i + 1}: "from" and "to" must differ.` };
+      if (a.from === a.to) return { error: t('channelDialog.areaEmpty', { n: i + 1 }) };
     }
     return { binding: { ...base, tolerance: d.tolerance, notches: d.notches, areas: d.areas } };
   }
@@ -335,44 +336,47 @@ export class ChannelDialog extends ModalForm {
 
   #renderFeature() {
     const feature = this.#feature();
-    this.$('feature-hint').textContent = feature
-      ? featureHint(feature)
-      : 'The SimRail input this channel drives on this locomotive.';
+    this.$('feature-hint').textContent = feature ? featureHint(feature) : t('channelDialog.featureHint');
     this.$('description-box').hidden = !feature?.description;
     this.$('description').textContent = feature?.description ?? '';
   }
 
   #renderRows() {
     const { notches, areas } = this.#draft;
-    const capture = (field, what) =>
+    // Every row's controls are labelled with the row ("Notch 2: value"), for screen readers.
+    const capture = (field) =>
       `<button type="button" class="btn btn-small btn-ghost" data-action="capture" data-field="${field}"` +
-      ` title="Set ${what} to the lever's current position">Capture</button>`;
-    const remove = (what) =>
-      `<button type="button" class="icon-btn" data-action="delete" aria-label="Remove ${what}" title="Remove ${what}">✕</button>`;
-    const number = (field, value, label, step = 'any') =>
-      `<input type="number" step="${step}" data-field="${field}" value="${fieldValue(value)}" aria-label="${label}" />`;
+      ` title="${escapeHtml(t(`channelDialog.capture.${field}`))}">${escapeHtml(t('channelDialog.capture'))}</button>`;
+    const remove = (row) => {
+      const label = escapeHtml(t('channelDialog.removeRow', { row }));
+      return `<button type="button" class="icon-btn" data-action="delete" aria-label="${label}" title="${label}">✕</button>`;
+    };
+    const number = (field, value, row, step = 'any') => {
+      const label = escapeHtml(t(`channelDialog.field.${field}`, { row }));
+      return `<input type="number" step="${step}" data-field="${field}" value="${fieldValue(value)}" aria-label="${label}" />`;
+    };
 
     this.$('notches').innerHTML = notches
       .map((n, i) => {
-        const name = `notch ${i + 1}`;
+        const row = t('mapping.notch', { n: i + 1 });
         return (
           `<tr data-index="${i}"><td class="num">${i + 1}</td>` +
-          `<td><div class="capture">${number('position', n.position, `${name} position`, 1)}${capture('position', 'the position')}</div></td>` +
-          `<td>${number('value', n.value, `${name} value`)}</td>` +
-          `<td>${remove(name)}</td></tr>`
+          `<td><div class="capture">${number('position', n.position, row, 1)}${capture('position')}</div></td>` +
+          `<td>${number('value', n.value, row)}</td>` +
+          `<td>${remove(row)}</td></tr>`
         );
       })
       .join('');
     this.$('areas').innerHTML = areas
       .map((a, i) => {
-        const name = `area ${i + 1}`;
+        const row = t('mapping.area', { n: i + 1 });
         return (
           `<tr data-index="${i}"><td class="num">${i + 1}</td>` +
-          `<td><div class="capture">${number('from', a.from, `${name} from`, 1)}${capture('from', '"from"')}</div></td>` +
-          `<td><div class="capture">${number('to', a.to, `${name} to`, 1)}${capture('to', '"to"')}</div></td>` +
-          `<td>${number('valueFrom', a.valueFrom, `${name} value from`)}</td>` +
-          `<td>${number('valueTo', a.valueTo, `${name} value to`)}</td>` +
-          `<td>${remove(name)}</td></tr>`
+          `<td><div class="capture">${number('from', a.from, row, 1)}${capture('from')}</div></td>` +
+          `<td><div class="capture">${number('to', a.to, row, 1)}${capture('to')}</div></td>` +
+          `<td>${number('valueFrom', a.valueFrom, row)}</td>` +
+          `<td>${number('valueTo', a.valueTo, row)}</td>` +
+          `<td>${remove(row)}</td></tr>`
         );
       })
       .join('');
@@ -404,19 +408,21 @@ export class ChannelDialog extends ModalForm {
 
     const readout = this.$('readout');
     readout.dataset.kind = 'note';
+    const name = joystick.name;
     if (!this.#input) {
-      readout.textContent =
-        joystick.state === 'open' ? `Waiting for data from ${joystick.name}…` : `No live value: ${joystick.name} is not being read.`;
+      readout.textContent = t(joystick.state === 'open' ? 'channelDialog.waitingFor' : 'channelDialog.notRead', { name });
     } else if (raw === null) {
-      readout.textContent = `The last line from ${joystick.name} doesn't match its mask.`;
+      readout.textContent = t('channelDialog.lineMismatch', { name });
     } else if (kind === 'button') {
       readout.dataset.kind = 'value';
-      readout.textContent = `${raw ? 'Pressed' : 'Released'} → ${formatValue(resolveButton(this.#draft, raw).value)}`;
+      const value = formatValue(resolveButton(this.#draft, raw).value);
+      readout.textContent = `${t(raw ? 'common.pressed' : 'common.released')} → ${value}`;
     } else if (!hit) {
-      readout.textContent = `Raw ${raw}: not in a notch or area`;
+      readout.textContent = t('channelDialog.rawOutside', { raw });
     } else {
       readout.dataset.kind = 'value';
-      readout.textContent = `Raw ${raw} → ${hit.kind} ${hit.index + 1} → ${formatValue(hit.value)}`;
+      const where = t(`mapping.${hit.kind}Lower`, { n: hit.index + 1 });
+      readout.textContent = t('channelDialog.rawMapped', { raw, where, value: formatValue(hit.value) });
     }
   }
 }

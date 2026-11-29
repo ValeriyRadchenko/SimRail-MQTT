@@ -1,6 +1,7 @@
 import { AxisMeter } from './axis-meter.js';
 import { channelLabel, formatValue, resolveAnalog, resolveButton } from './axis-mapping.js';
 import { featuresFor, featureTitle } from './features.js';
+import { quote, t, tOptional } from './i18n.js';
 import { ChannelDialog, PortDialog } from './joystick-dialogs.js';
 
 /** Game controllers' ids start with this; mirrors CONTROLLER_PREFIX in server/src/settings/schema.ts. */
@@ -13,8 +14,6 @@ const defaultJoystick = (port) =>
   port.startsWith(CONTROLLER_PREFIX) ? { port, enabled: false } : { port, enabled: false, baudRate: 9600, mask: '{a,a}' };
 /** A serial port that is read but silent for this long is flagged (controllers only report changes). */
 const STALE_MS = 2000;
-
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -173,7 +172,7 @@ export class JoysticksView {
 
   async #change(change) {
     const result = await this.#onChange(change);
-    this.#error = result.ok ? null : (result.error ?? 'Could not save the change.');
+    this.#error = result.ok ? null : (result.error ?? t('joysticks.saveFailed'));
     this.#renderNotice();
     return result.ok;
   }
@@ -235,8 +234,8 @@ export class JoysticksView {
     this.#cards.clear();
     if (this.#joysticks.length === 0) {
       list.innerHTML =
-        '<div class="empty-state"><p>No joysticks found</p>' +
-        '<p class="muted">Plug in a game controller or a serial (COM port) joystick; it shows up here within 2 seconds.</p></div>';
+        `<div class="empty-state"><p>${escapeHtml(t('joysticks.empty'))}</p>` +
+        `<p class="muted">${escapeHtml(t('joysticks.emptyHint'))}</p></div>`;
       return;
     }
     list.innerHTML = this.#joysticks.map((j) => this.#cardHtml(j)).join('');
@@ -270,10 +269,10 @@ export class JoysticksView {
     const names = [...this.#locomotives];
     if (current && !names.includes(current)) names.push(current);
     const options =
-      `<option value="">Choose a locomotive…</option>` +
+      `<option value="">${escapeHtml(t('joysticks.chooseLocomotive'))}</option>` +
       names
         .map((name) => {
-          const inGame = name === this.#vehicle ? ' (in game)' : '';
+          const inGame = name === this.#vehicle ? ` ${t('joysticks.inGame')}` : '';
           return `<option value="${escapeHtml(name)}">${escapeHtml(name + inGame)}</option>`;
         })
         .join('');
@@ -297,9 +296,9 @@ export class JoysticksView {
       text = this.#error;
     } else if (locomotive && this.#vehicle && this.#vehicle !== locomotive) {
       kind = 'warn';
-      text = `SimRail reports ${this.#vehicle}, but ${locomotive} is chosen: its assignments are what gets sent.`;
+      text = t('joysticks.otherVehicle', { vehicle: this.#vehicle, locomotive });
     } else if (this.#settings && !locomotive && hasChannels) {
-      text = 'Choose a locomotive to assign joystick channels to its features.';
+      text = t('joysticks.chooseLocomotiveHint');
     }
     notice.dataset.kind = kind;
     notice.textContent = text;
@@ -310,23 +309,18 @@ export class JoysticksView {
     const state = this.#sendingState();
     const paused = this.#settings?.paused ?? false;
     status.dataset.state = state;
-    status.textContent = { on: 'Sending to SimRail', paused: 'Sending paused', offline: 'SimRail not connected', unknown: '' }[
-      state
-    ];
-    status.title =
-      state === 'offline' ? 'Values are sent once SimRail is connected (a session with MQTT enabled).' : '';
-    toggle.textContent = paused ? 'Resume sending' : 'Pause sending';
+    status.textContent = state === 'unknown' ? '' : t(`sending.${state}`);
+    status.title = state === 'offline' ? t('sending.offlineTitle') : '';
+    toggle.textContent = t(paused ? 'sending.resume' : 'sending.pause');
     toggle.setAttribute('aria-pressed', String(paused));
-    toggle.title = paused
-      ? 'Send joystick values to the game again; the levers’ current positions are sent first'
-      : 'Stop sending joystick values to the game; they are still read and shown here';
+    toggle.title = t(paused ? 'sending.resumeTitle' : 'sending.pauseTitle');
     toggle.disabled = !this.#settings || !this.#serverOnline;
     // Shown values are muted when they don't reach the game.
     list.dataset.sending = state;
   }
 
   #cardHtml(joystick) {
-    const { port, name, description, state, channels, layout } = joystick;
+    const { port, name, state, channels, layout } = joystick;
     const serial = joystick.kind === 'serial';
     const settings = this.#settingsFor(port);
     const locomotive = this.#settings?.locomotive;
@@ -339,15 +333,17 @@ export class JoysticksView {
         : `<ul class="channels">${channels.map((kind, i) => this.#channelHtml(joystick, kind, i, locomotive)).join('')}</ul>`;
     // Serial: how lines are read. Controllers: what they have (known once read).
     let config = '';
-    if (serial) config = `${settings.baudRate} baud · <code>${escapeHtml(settings.mask)}</code>`;
+    if (serial) config = `${escapeHtml(t('joystick.baud', { rate: settings.baudRate }))} · <code>${escapeHtml(settings.mask)}</code>`;
     else if (layout) {
       const { axes, buttons, hats } = layout;
-      config = [plural(axes, 'axis', 'axes'), plural(buttons, 'button'), hats ? plural(hats, 'hat') : ''].filter(Boolean).join(' · ');
+      const parts = [t('joystick.axes', { count: axes }), t('joystick.buttons', { count: buttons })];
+      if (hats) parts.push(t('joystick.hats', { count: hats }));
+      config = escapeHtml(parts.join(' · '));
     }
     // Only serial ports have settings (mask, baud rate).
     const settingsButton = serial
       ? `<button type="button" class="btn btn-small btn-ghost" data-action="port-settings"
-            data-focus-key="port:${p}" title="Mask and baud rate">Settings</button>`
+            data-focus-key="port:${p}" title="${escapeHtml(t('joystick.settingsTitle'))}">${escapeHtml(t('joystick.settings'))}</button>`
       : '';
 
     return `
@@ -356,12 +352,12 @@ export class JoysticksView {
           <span class="dot" data-state="${state}" aria-hidden="true"></span>
           <div class="joystick-name">
             <span class="joystick-port" ${serial ? '' : `title="${p}"`}>${n}</span>
-            <span class="joystick-description">${escapeHtml(description ?? '')}</span>
+            <span class="joystick-description">${escapeHtml(this.#description(joystick))}</span>
           </div>
-          <label class="switch" title="Read joystick values from ${n}">
+          <label class="switch" title="${escapeHtml(t('joystick.readTitle', { name }))}">
             <input type="checkbox" role="switch" data-action="enable" data-focus-key="enable:${p}"
               ${settings.enabled ? 'checked' : ''} ${this.#serverOnline ? '' : 'disabled'} />
-            <span>Read</span>
+            <span>${escapeHtml(t('joystick.read'))}</span>
           </label>
           ${settingsButton}
         </header>
@@ -380,29 +376,27 @@ export class JoysticksView {
       kind === 'analog'
         ? '<div class="channel-meter" data-role="meter"></div>'
         : '<span class="pill" data-role="state">—</span>';
-    const sent = {
-      on: 'Sent to SimRail when it changes',
-      paused: 'Not sent: sending is paused',
-      offline: 'Not sent: SimRail is not connected',
-    }[this.#sendingState()];
+    const sendingState = this.#sendingState();
+    const sent = sendingState === 'unknown' ? '' : t(`sent.${sendingState}`);
     const devices = this.#devicesUsing(joystick.port, channel);
-    let unassigned = locomotive ? 'Not assigned' : 'No locomotive chosen';
-    if (devices.length) unassigned = `In ${devices.map((d) => `“${d.name}”`).join(', ')}`;
+    let unassigned = t(locomotive ? 'channel.notAssigned' : 'channel.noLocomotive');
+    if (devices.length) unassigned = t('channel.inDevices', { devices: devices.map((d) => quote(d.name)).join(', ') });
     const output = binding
       ? `<span class="feature-name" title="${escapeHtml(binding.feature)}">${escapeHtml(featureTitle(binding.feature))}</span>` +
-        `<span class="output-value" data-role="value" title="${sent ?? ''}"></span>` +
+        `<span class="output-value" data-role="value" title="${escapeHtml(sent)}"></span>` +
         `<span class="output-detail" data-role="detail"></span>`
-      : `<span class="muted" ${devices.length ? 'title="Used by a virtual device (Virtual devices tab)"' : ''}>${escapeHtml(unassigned)}</span>`;
+      : `<span class="muted" ${devices.length ? `title="${escapeHtml(t('channel.inDevicesTitle'))}"` : ''}>${escapeHtml(unassigned)}</span>`;
+    const buttonTitle = locomotive ? t('channel.assignTitle', { channel: label, locomotive }) : t('channel.chooseLocomotiveFirst');
     return `
       <li class="channel" data-channel="${channel}" data-kind="${kind}">
-        <span class="channel-name">${label}</span>
+        <span class="channel-name">${escapeHtml(label)}</span>
         ${indicator}
         <span class="channel-raw" data-role="raw">—</span>
         <span class="channel-output">${output}</span>
         <button type="button" class="btn btn-small btn-ghost" data-action="channel" data-channel="${channel}"
           data-focus-key="channel:${escapeHtml(joystick.port)}:${channel}" ${locomotive ? '' : 'disabled'}
-          title="${locomotive ? `What ${label} does on ${escapeHtml(locomotive)}` : 'Choose a locomotive first'}">
-          ${binding ? 'Edit' : 'Assign'}</button>
+          title="${escapeHtml(buttonTitle)}">
+          ${escapeHtml(t(binding ? 'common.edit' : 'channel.assign'))}</button>
       </li>`;
   }
 
@@ -421,48 +415,56 @@ export class JoysticksView {
       ch.raw.textContent = raw === null ? '—' : String(raw);
       if (ch.meter) ch.meter.setValue(raw);
       if (ch.state) {
-        ch.state.textContent = raw === null ? '—' : raw ? 'Pressed' : 'Released';
+        ch.state.textContent = raw === null ? '—' : t(raw ? 'common.pressed' : 'common.released');
         ch.state.dataset.on = String(raw === 1);
       }
       if (!ch.value) return;
       const binding = this.#bindingFor(port, channel);
       const hit = raw === null ? null : ch.kind === 'button' ? resolveButton(binding, raw) : resolveAnalog(binding, raw);
       ch.value.textContent = hit ? formatValue(hit.value) : '—';
-      if (hit) ch.detail.textContent = hit.kind === 'button' ? '' : `${hit.kind} ${hit.index + 1}`;
-      else ch.detail.textContent = raw === null ? '' : 'keeps last value';
-      ch.detail.title = !hit && raw !== null ? 'Not in a notch or area: nothing is sent, the game keeps the last value' : '';
+      if (hit) ch.detail.textContent = hit.kind === 'button' ? '' : t(`mapping.${hit.kind}Lower`, { n: hit.index + 1 });
+      else ch.detail.textContent = raw === null ? '' : t('channel.keepsLastValue');
+      ch.detail.title = !hit && raw !== null ? t('channel.keepsLastValueTitle') : '';
     });
+  }
+
+  /** The kind of controller ("Gamepad"…) or the serial port's driver. The server names kinds in English. */
+  #description(joystick) {
+    const { description } = joystick;
+    if (!description) return '';
+    return joystick.kind === 'controller' ? tOptional(`controllerType.${description}`, description) : description;
   }
 
   #statusHtml(joystick, input, stale) {
     const serial = joystick.kind === 'serial';
     switch (joystick.state) {
       case 'off':
-        return serial
-          ? '<span class="muted">Not read. Turn on Read if this is a joystick.</span>'
-          : '<span class="muted">Not read. Turn on Read to use it.</span>';
+        return `<span class="muted">${escapeHtml(t(serial ? 'joystick.offSerial' : 'joystick.offController'))}</span>`;
       case 'absent':
-        return '<span class="warn">Not connected</span>';
+        return `<span class="warn">${escapeHtml(t('joystick.absent'))}</span>`;
       case 'opening':
-        return '<span class="muted">Opening…</span>';
+        return `<span class="muted">${escapeHtml(t('joystick.opening'))}</span>`;
       case 'error':
-        return `<span class="danger">${escapeHtml(joystick.error ?? 'Error')}</span> <span class="muted">· retrying</span>`;
+        return (
+          `<span class="danger">${escapeHtml(joystick.error ?? t('joystick.error'))}</span> ` +
+          `<span class="muted">· ${escapeHtml(t('joystick.retrying'))}</span>`
+        );
       case 'open':
-        if (!input) return '<span class="muted">Waiting for data…</span>';
+        if (!input) return `<span class="muted">${escapeHtml(t('joystick.waitingForData'))}</span>`;
         if (!serial) {
           // No line to show: list what is pressed, which helps tell the buttons apart.
           const pressed = (input.values ?? [])
             .map((value, i) => (joystick.channels[i] === 'button' && value === 1 ? channelLabel(joystick, i) : null))
             .filter(Boolean);
-          const status = '<span class="ok">Connected</span>';
-          return pressed.length ? `${status} · ${escapeHtml(pressed.join(', '))} pressed` : status;
+          const status = `<span class="ok">${escapeHtml(t('joystick.connected'))}</span>`;
+          return pressed.length ? `${status} · ${escapeHtml(t('joystick.pressed', { buttons: pressed.join(', ') }))}` : status;
         }
         if (stale) {
           const seconds = Math.round((Date.now() - input.receivedAt) / 1000);
-          return `<span class="warn">No data for ${seconds} s</span>`;
+          return `<span class="warn">${escapeHtml(t('joystick.noData', { seconds }))}</span>`;
         }
         if (!input.values) {
-          return `<code>${escapeHtml(input.line)}</code> <span class="warn">doesn't match the mask</span>`;
+          return `<code>${escapeHtml(input.line)}</code> <span class="warn">${escapeHtml(t('joystick.lineMismatch'))}</span>`;
         }
         return `<code>${escapeHtml(input.line)}</code>`;
       default:

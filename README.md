@@ -22,6 +22,7 @@ npm install
 npm start             # starts the server and opens http://127.0.0.1:8090 in your default browser
 npm run dev           # same, but restarts on server changes and doesn't open a browser
 npm run typecheck     # ts-node only transpiles; this does the type checking
+npm run check-translations  # every text the UI uses is in every language, see Languages
 npm run fake-simrail  # a stand-in for the game, see below
 npm run dev -- --fake-joystick   # a simulated joystick instead of the COM ports, see below
 npm run app           # the desktop app, see below
@@ -66,6 +67,8 @@ npm run dist    # packages it: release/SimRail Controllers 0.1.0.exe
   a time (starting it again brings up its window), and not next to `npm start`: both use port 8090.
 - **View → Testing panel** shows or hides the testing panel; the joysticks and inputs then take the
   whole window. Remembered, like the panel being collapsed.
+- **View → Language** switches the UI's language, like the top bar's; the menu and the app's own
+  dialogs follow it.
 - **View → Open in browser** opens the UI in a browser as well, e.g. on a second screen.
 - Flags and env vars are the server's, as with `npm start`: `npm run app -- --fake-joystick`, or
   `"SimRail Controllers 0.1.0.exe" --fake-joystick`.
@@ -100,6 +103,26 @@ npm run dist    # packages it: release/SimRail Controllers 0.1.0.exe
   [Virtual devices](#virtual-devices).
 - **Inputs**: every input field, titled from its snake_case name (`compressor_rq` → *Compressor
   Request*), grouped by vehicle category and filterable.
+- **Language**: English or Russian (Русский), chosen at the right of the top bar, see
+  [Languages](#languages).
+
+## Languages
+
+The UI is in English or Russian. It starts in the browser's language (the system's in the desktop
+app) when it has it, else English; the choice in the top bar (or **View → Language**) is remembered
+per browser, and the page reloads in the new language.
+
+What comes from SimRail and its wiki isn't translated: input names (*Drive Handle*), descriptions,
+vehicle names. Nor are the server's error messages, except *Broker not reachable*.
+
+- The texts are in `client/js/locales/`: `en.js` is the source text and the fallback for anything
+  a translation lacks, `ru.js` the Russian. A text is used as `t('key')` in the client, or marked
+  `data-i18n="key"` in `index.html` (`client/js/i18n.js` explains the rest: placeholders, plurals).
+- The desktop app's menu and dialogs are in `electron/strings.ts`.
+- `npm run check-translations` checks that every key used is in `en.js`, and that each language
+  has all of `en.js`'s keys with the same placeholders.
+- Another language: copy `ru.js`, translate it, and add it to `LANGUAGES` and `DICTIONARIES` in
+  `i18n.js` (and to `electron/strings.ts` for the menu).
 
 ## Joysticks
 
@@ -357,6 +380,8 @@ port opened mid-line. Game controllers are still listed (`--no-controllers` leav
 client/                          static frontend (served as-is)
   js/main.js                     wiring and connection status; testing panel collapse / hide
   js/storage.js                  UI preferences in localStorage
+  js/i18n.js                     languages: t(), translateDocument(), the language choice
+  js/locales/en.js, ru.js        the UI's texts in English (source) and Russian
   js/connection.js               WebSocket client, reconnects automatically
   js/inputs-view.js              Inputs column
   js/testing-panel.js            Testing panel: slider, live values
@@ -374,6 +399,7 @@ electron/
   main.ts                        desktop app: window, menu, runs the server in a utility process, quits it
   preload.cts                    window.desktopApp: the View menu <-> the page
   bridge.ts                      what the menu and the page tell each other
+  strings.ts                     the menu's and the app's dialogs' texts per language
 server/
   src/index.ts                   entry: Express + WebSocket + MQTT bridge + joysticks, opens the browser
   src/desktop-app.ts             the link to the desktop app (ready, shutdown)
@@ -399,6 +425,7 @@ server/
   data/simrail-input-overrides.json  our corrections to the wiki
 tools/
   fake-simrail.ts                stand-in SimRail broker for development
+  check-translations.ts          npm run check-translations
 settings/
   config.json                    what was set up in the UI (not in git)
 electron-builder.js              packaging (npm run dist): portable exe, settings import
