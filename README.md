@@ -429,6 +429,7 @@ tools/
 settings/
   config.json                    what was set up in the UI (not in git)
 electron-builder.js              packaging (npm run dist): portable exe, settings import
+.claude/skills/simrail-mqtt/     a map of the code for AI coding agents (a Claude Code skill)
 .github/workflows/release.yml    builds the exe on GitHub and attaches it to each release
 tsconfig.build.json              npm run build: compiles the server and the desktop app to dist/
 dist/, release/                  build output: compiled JavaScript, the packaged app (not in git)
