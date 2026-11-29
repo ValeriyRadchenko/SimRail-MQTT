@@ -20,11 +20,14 @@
     </header>
 
     <main class="layout">
-      <section class="panel testing" aria-labelledby="testing-title">
+      <section class="panel testing" id="testing-panel" aria-labelledby="testing-title">
         <header class="panel-header">
-          <h2 id="testing-title">Testing panel</h2>
+          <h2 id="testing-title">
+            <button type="button" class="collapse-toggle" id="testing-toggle" aria-expanded="true"
+              aria-controls="testing-content"><span class="chevron" aria-hidden="true"></span><span>Testing panel</span></button>
+          </h2>
         </header>
-        <div class="panel-content">
+        <div class="panel-content" id="testing-content">
           <form id="testing-form" class="testing-form" autocomplete="off">
             <div class="field field-element">
               <span class="label">Element</span>

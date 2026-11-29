@@ -12,13 +12,26 @@
 //
 // Closing the window quits the app: the server is asked to shut down (saving the settings, closing
 // the ports) and the app exits once it has.
+//
+// The View menu's Testing panel item works the page through electron/preload.cts (see bridge.ts).
 
 import { createWriteStream, existsSync, type WriteStream } from 'node:fs';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, Menu, nativeTheme, shell, utilityProcess, type UtilityProcess } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  shell,
+  utilityProcess,
+  type UtilityProcess,
+} from 'electron';
 import type { FromDesktopApp, ToDesktopApp } from '../server/src/desktop-app.js';
+import { COMMAND_CHANNEL, parsePageState, STATE_CHANNEL, type DesktopCommand, type PageState } from './bridge.js';
 
 /** How long the server gets to shut down before it is killed. */
 const SHUTDOWN_TIMEOUT_MS = 5000;
@@ -26,6 +39,7 @@ const SHUTDOWN_TIMEOUT_MS = 5000;
 const OUTPUT_TAIL_CHARS = 2000;
 
 const serverEntry = fileURLToPath(new URL('../server/src/index.js', import.meta.url));
+const preload = fileURLToPath(new URL('preload.cjs', import.meta.url));
 
 const paths = (() => {
   const fromEnv = (name: string) => {
@@ -47,6 +61,10 @@ let server: UtilityProcess | null = null;
 let serverExited = false;
 let quitting = false;
 let window: BrowserWindow | null = null;
+/** The UI's address, once the server is ready. */
+let appUrl: string | null = null;
+/** What the menu shows of the page, as the page last reported it. */
+let pageState: PageState | null = null;
 
 function writeLog(text: string): void {
   log?.write(text);
@@ -122,6 +140,7 @@ function createWindow(url: string): BrowserWindow {
     show: false,
     // The page's background (client/css/app.css), so the window doesn't flash white while it loads.
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1216' : '#f4f6f8',
+    webPreferences: { preload },
   });
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => (window = null));
@@ -138,16 +157,31 @@ function createWindow(url: string): BrowserWindow {
     openInBrowser(target);
   });
 
-  setMenu(url);
+  appUrl = url;
+  setMenu();
   void win.loadURL(url);
   return win;
 }
+
+/** Sends a menu command to the page; it answers by reporting its new state. */
+function sendToPage(command: DesktopCommand): void {
+  window?.webContents.send(COMMAND_CHANNEL, command);
+}
+
+ipcMain.on(STATE_CHANNEL, (event, raw: unknown) => {
+  if (event.sender !== window?.webContents) return;
+  const state = parsePageState(raw);
+  if (!state) return;
+  pageState = state;
+  setMenu();
+});
 
 function openInBrowser(url: string): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
 }
 
-function setMenu(url: string): void {
+function setMenu(): void {
+  const url = appUrl;
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
@@ -162,7 +196,17 @@ function setMenu(url: string): void {
       {
         label: 'View',
         submenu: [
-          { label: 'Open in browser', click: () => openInBrowser(url) },
+          {
+            id: 'testing-panel',
+            label: 'Testing panel',
+            type: 'checkbox',
+            // Until the page has reported (it is loading), it shows the panel.
+            checked: pageState?.testingPanel ?? true,
+            enabled: pageState !== null,
+            click: (item) => sendToPage({ type: 'testing-panel', visible: item.checked }),
+          },
+          { type: 'separator' },
+          { label: 'Open in browser', enabled: url !== null, click: () => url && openInBrowser(url) },
           { type: 'separator' },
           { role: 'reload' },
           { role: 'toggleDevTools' },

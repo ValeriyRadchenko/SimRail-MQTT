@@ -1,27 +1,11 @@
 import { groupLabel, humanize } from './humanize.js';
+import { readStored, store } from './storage.js';
 import { DEFAULT_RANGE, describeValue, inferRange, roundToStep } from './value-range.js';
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 /** Minimum gap between values sent while dragging (20 per second). */
 const LIVE_INTERVAL_MS = 50;
 const LIVE_PREF_KEY = 'simrail.slider.live';
-
-function readPref(key, fallback) {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : v === 'true';
-  } catch {
-    return fallback;
-  }
-}
-
-function writePref(key, value) {
-  try {
-    localStorage.setItem(key, String(value));
-  } catch {
-    /* storage unavailable: preference just isn't remembered */
-  }
-}
 
 const tokens = (s) => String(s ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
@@ -103,9 +87,9 @@ export class TestingPanel {
     this.#onWatch = onWatch;
     const els = this.#els;
 
-    els.live.checked = readPref(LIVE_PREF_KEY, true);
+    els.live.checked = readStored(LIVE_PREF_KEY) !== 'false';
     els.live.addEventListener('change', () => {
-      writePref(LIVE_PREF_KEY, els.live.checked);
+      store(LIVE_PREF_KEY, els.live.checked);
       this.#refresh();
     });
 

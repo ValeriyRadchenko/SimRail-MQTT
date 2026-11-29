@@ -64,6 +64,8 @@ npm run dist    # packages it: release/SimRail Controllers 0.1.0.exe
   why.
 - **Closing the window quits the app**, after saving the settings and closing the ports. One runs at
   a time (starting it again brings up its window), and not next to `npm start`: both use port 8090.
+- **View → Testing panel** shows or hides the testing panel; the joysticks and inputs then take the
+  whole window. Remembered, like the panel being collapsed.
 - **View → Open in browser** opens the UI in a browser as well, e.g. on a second screen.
 - Flags and env vars are the server's, as with `npm start`: `npm run app -- --fake-joystick`, or
   `"SimRail Controllers 0.1.0.exe" --fake-joystick`.
@@ -80,6 +82,8 @@ npm run dist    # packages it: release/SimRail Controllers 0.1.0.exe
 ## UI
 
 - **Testing panel**: pick an input, then drag the slider or type a value and press Enter.
+  - Its title collapses it to its header, and expands it again; remembered per browser (and in the
+    desktop app). In the desktop app, **View → Testing panel** hides it altogether.
   - The slider's min/max/step come from the input's description (e.g. 0–43 in whole steps for the
     drive handle, 0–1 in 0.01 steps for light intensity), with ticks at documented values and the
     meaning of the current value shown below it. Min/max/step are editable.
@@ -351,7 +355,8 @@ port opened mid-line. Game controllers are still listed (`--no-controllers` leav
 
 ```
 client/                          static frontend (served as-is)
-  js/main.js                     wiring and connection status
+  js/main.js                     wiring and connection status; testing panel collapse / hide
+  js/storage.js                  UI preferences in localStorage
   js/connection.js               WebSocket client, reconnects automatically
   js/inputs-view.js              Inputs column
   js/testing-panel.js            Testing panel: slider, live values
@@ -366,7 +371,9 @@ client/                          static frontend (served as-is)
   js/axis-mapping.js             raw value → notch / area → value (previews; mirrors the server's)
   js/axis-meter.js               0–1023 track with notches, areas and the lever
 electron/
-  main.ts                        desktop app: window, runs the server in a utility process, quits it
+  main.ts                        desktop app: window, menu, runs the server in a utility process, quits it
+  preload.cts                    window.desktopApp: the View menu <-> the page
+  bridge.ts                      what the menu and the page tell each other
 server/
   src/index.ts                   entry: Express + WebSocket + MQTT bridge + joysticks, opens the browser
   src/desktop-app.ts             the link to the desktop app (ready, shutdown)

@@ -2,6 +2,7 @@ import { ServerConnection } from './connection.js';
 import { DevicesView } from './devices-view.js';
 import { InputsView } from './inputs-view.js';
 import { JoysticksView } from './joysticks-view.js';
+import { readStored, store } from './storage.js';
 import { TestingPanel } from './testing-panel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,11 +60,7 @@ function setUpTabs(tabs, storageKey) {
       $(t.getAttribute('aria-controls')).hidden = !selected;
     }
     if (focus) tab.focus();
-    try {
-      localStorage.setItem(storageKey, tab.id);
-    } catch {
-      // Storage can be unavailable (private mode); the tab just isn't remembered.
-    }
+    store(storageKey, tab.id);
   };
   for (const [i, tab] of tabs.entries()) {
     tab.addEventListener('click', () => select(tab));
@@ -74,12 +71,47 @@ function setUpTabs(tabs, storageKey) {
       select(tabs[(i + step + tabs.length) % tabs.length], true);
     });
   }
-  let saved = null;
-  try {
-    saved = localStorage.getItem(storageKey);
-  } catch {}
+  const saved = readStored(storageKey);
   select(tabs.find((t) => t.id === saved) ?? tabs[0]);
 }
+
+// The desktop app's window has `window.desktopApp` (electron/preload.cts): its View menu shows and
+// hides the testing panel. The page keeps the state and reports it, so the menu shows it too.
+const desktopApp = window.desktopApp ?? null;
+
+const testing = { section: $('testing-panel'), toggle: $('testing-toggle'), content: $('testing-content') };
+const TESTING_COLLAPSED_KEY = 'simrail.testing.collapsed';
+const TESTING_HIDDEN_KEY = 'simrail.testing.hidden';
+
+/** Collapsed to its header (the title is the button), or expanded. Remembered. */
+function setTestingCollapsed(collapsed) {
+  testing.toggle.setAttribute('aria-expanded', String(!collapsed));
+  testing.toggle.title = collapsed ? 'Expand the testing panel' : 'Collapse the testing panel';
+  testing.content.hidden = collapsed;
+  testing.section.dataset.collapsed = String(collapsed);
+  store(TESTING_COLLAPSED_KEY, collapsed);
+}
+
+/** Shown or hidden (View → Testing panel in the desktop app). Remembered. */
+function setTestingVisible(visible) {
+  testing.section.hidden = !visible;
+  store(TESTING_HIDDEN_KEY, !visible);
+  reportToDesktopApp();
+}
+
+function reportToDesktopApp() {
+  desktopApp?.reportState({ testingPanel: !testing.section.hidden });
+}
+
+testing.toggle.addEventListener('click', () =>
+  setTestingCollapsed(testing.toggle.getAttribute('aria-expanded') === 'true'),
+);
+setTestingCollapsed(readStored(TESTING_COLLAPSED_KEY) === 'true');
+setTestingVisible(readStored(TESTING_HIDDEN_KEY) !== 'true');
+
+desktopApp?.onCommand((command) => {
+  if (command.type === 'testing-panel') setTestingVisible(command.visible);
+});
 
 const refreshButton = $('refresh-topics');
 refreshButton.addEventListener('click', () => connection.requestTopics());
