@@ -98,6 +98,12 @@ export default {
   'joysticks.otherVehicle': 'В игре {vehicle}, но выбран {locomotive}: отправляются назначения выбранного.',
   'joysticks.chooseLocomotiveHint': 'Выберите локомотив, чтобы назначить каналы джойстиков его функциям.',
   'joysticks.saveFailed': 'Не удалось сохранить изменение.',
+  'joysticks.syncFailed': 'Не удалось синхронизировать энкодер.',
+  'syncError.not-encoder': 'Этот канал — не энкодер, назначенный на этом локомотиве.',
+  'syncError.not-set-up': 'Сначала настройте положения энкодера («Изменить»).',
+  'syncError.no-count': 'От энкодера ещё нет счёта: читается ли джойстик?',
+  'syncError.not-connected': 'SimRail не подключён: для синхронизации нужно значение органа управления в игре.',
+  'syncError.no-value': 'SimRail не сообщил значение органа управления. Есть ли у поезда в игре этот вход?',
   'joysticks.empty': 'Джойстики не найдены',
   'joysticks.emptyHint':
     'Подключите игровой контроллер или джойстик на последовательном (COM) порту: он появится здесь в течение 2 секунд.',
@@ -152,6 +158,7 @@ export default {
 
   'channel.axis': 'Ось {n}',
   'channel.button': 'Кнопка {n}',
+  'channel.encoder': 'Энкодер {n}',
   'channel.hat.up': 'Крестовина {n} вверх',
   'channel.hat.right': 'Крестовина {n} вправо',
   'channel.hat.down': 'Крестовина {n} вниз',
@@ -166,11 +173,25 @@ export default {
   'channel.inDevicesTitle': 'Используется виртуальным устройством (вкладка «Виртуальные устройства»)',
   'channel.keepsLastValue': 'сохраняет последнее значение',
   'channel.keepsLastValueTitle': 'Вне позиций и зон: ничего не отправляется, в игре остаётся последнее значение',
+  'channel.sync': 'Синхр.',
+  'channel.syncTitle': 'Сделать текущее положение энкодера тем, в котором {feature} находится в игре',
+  'channel.syncOffline': 'Для синхронизации нужен подключённый SimRail: читается значение органа управления в игре',
+  'channel.syncNotRead': '{name} не читается',
+  'channel.syncNotSetUp': 'Сначала настройте положения энкодера («Изменить»)',
+  'channel.belowRange': 'до первого положения',
+  'channel.aboveRange': 'за последним положением',
+  'channel.notSetUp': 'положения не настроены',
+  'channel.offset': 'смещение {offset}',
+  'channel.outsideRangeTitle':
+    'Вне положений энкодера: ничего не отправляется, в игре остаётся последнее значение. ' +
+    'Счёт продолжается, так что при повороте назад положения находятся снова.',
+  'channel.countWithOffset': 'Счёт {raw}, {offset} от синхронизации: {count}',
 
   'mapping.notch': 'Позиция {n}',
   'mapping.area': 'Зона {n}',
   'mapping.notchLower': 'позиция {n}',
   'mapping.areaLower': 'зона {n}',
+  'mapping.positionLower': 'положение {n}',
 
   // ---------- диалоги ----------
   'dialog.saveFailed': 'Не удалось сохранить.',
@@ -178,7 +199,8 @@ export default {
   'portDialog.title': 'Настройки {port}',
   'portDialog.mask': 'Маска',
   'portDialog.maskHint':
-    '<code>a</code> — аналоговое значение (0–1023), <code>b</code> — кнопка (0 — отпущена, 1 — нажата). ' +
+    '<code>a</code> — аналоговое значение (0–1023), <code>b</code> — кнопка (0 — отпущена, 1 — нажата), ' +
+    '<code>e</code> — счёт энкодера (целое число, может быть отрицательным). ' +
     'Всё остальное должно быть в строке в точности как написано: <code>{a,a,b}</code> читает <code>{512,340,1}</code>.',
   'portDialog.baudRate': 'Скорость, бод',
   'portDialog.lastLine': 'Последняя полученная строка',
@@ -231,6 +253,27 @@ export default {
   'channelDialog.notchIncomplete': 'Позиция {n}: введите положение и значение.',
   'channelDialog.areaIncomplete': 'Зона {n}: заполните все четыре числа.',
   'channelDialog.areaEmpty': 'Зона {n}: «от» и «до» должны различаться.',
+  'channelDialog.encoderStart': 'Начальный счёт',
+  'channelDialog.encoderClicks': 'Щелчков на положение',
+  'channelDialog.encoderPositions': 'Положений в игре',
+  'channelDialog.encoderValueFrom': 'Значение первого положения',
+  'channelDialog.encoderValueTo': 'Значение последнего положения',
+  'channelDialog.encoderFromDescription': 'Из описания',
+  'channelDialog.encoderFromDescriptionTitle': 'Положения и значения из описания функции',
+  'channelDialog.encoderNoDescription': 'В описании функции нет диапазона',
+  'channelDialog.encoderSummary':
+    'Положения на счёте от {start} до {end}, значение меняется на {step} за положение. До и после них ничего не отправляется.',
+  'channelDialog.encoderOffset':
+    'Синхронизация добавляет к счёту {offset}, пока порт не закрыт (Arduino начинает счёт заново, когда порт открывают).',
+  'channelDialog.countMapped': 'Счёт {count} → положение {n} → {value}',
+  'channelDialog.countBelow': 'Счёт {count}: до первого положения, ничего не отправляется',
+  'channelDialog.countAbove': 'Счёт {count}: за последним положением, ничего не отправляется',
+  'channelDialog.count': 'Счёт {count}',
+  'channelDialog.startInvalid': 'Начальный счёт должен быть целым числом.',
+  'channelDialog.clicksInvalid': 'Щелчков на положение: целое число от 1 до {max}.',
+  'channelDialog.positionsInvalid': 'Положений в игре: целое число от 2 до {max}.',
+  'channelDialog.encoderValuesMissing': 'Введите значения первого и последнего положения.',
+  'channelDialog.encoderValuesSame': 'У первого и последнего положения должны быть разные значения.',
 
   // ---------- виртуальные устройства ----------
   'devices.tab': 'Виртуальные устройства',

@@ -94,6 +94,13 @@ export default {
   'joysticks.otherVehicle': 'SimRail reports {vehicle}, but {locomotive} is chosen: its assignments are what gets sent.',
   'joysticks.chooseLocomotiveHint': 'Choose a locomotive to assign joystick channels to its features.',
   'joysticks.saveFailed': 'Could not save the change.',
+  'joysticks.syncFailed': 'Could not sync the encoder.',
+  // Why Sync didn't work (the server's SyncErrorCode).
+  'syncError.not-encoder': 'This channel is not an encoder assigned on this locomotive.',
+  'syncError.not-set-up': 'Set up the encoder’s positions first (Edit).',
+  'syncError.no-count': 'No count from the encoder yet: is the joystick being read?',
+  'syncError.not-connected': 'SimRail is not connected: syncing needs the control’s value in game.',
+  'syncError.no-value': 'SimRail didn’t report the control’s value. Does the train in game have this input?',
   'joysticks.empty': 'No joysticks found',
   'joysticks.emptyHint':
     'Plug in a game controller or a serial (COM port) joystick; it shows up here within 2 seconds.',
@@ -145,6 +152,7 @@ export default {
   // Channels, as the server names them ("Axis 1", "Button 3", "Hat 1 up").
   'channel.axis': 'Axis {n}',
   'channel.button': 'Button {n}',
+  'channel.encoder': 'Encoder {n}',
   'channel.hat.up': 'Hat {n} up',
   'channel.hat.right': 'Hat {n} right',
   'channel.hat.down': 'Hat {n} down',
@@ -159,11 +167,25 @@ export default {
   'channel.inDevicesTitle': 'Used by a virtual device (Virtual devices tab)',
   'channel.keepsLastValue': 'keeps last value',
   'channel.keepsLastValueTitle': 'Not in a notch or area: nothing is sent, the game keeps the last value',
+  'channel.sync': 'Sync',
+  'channel.syncTitle': 'Make the encoder’s current position the one {feature} has in game',
+  'channel.syncOffline': 'Syncing needs SimRail connected: it reads the control’s value in game',
+  'channel.syncNotRead': '{name} is not being read',
+  'channel.syncNotSetUp': 'Set up the encoder’s positions first (Edit)',
+  'channel.belowRange': 'before the first position',
+  'channel.aboveRange': 'past the last position',
+  'channel.notSetUp': 'positions not set up',
+  'channel.offset': 'offset {offset}',
+  'channel.outsideRangeTitle':
+    'Outside the encoder’s positions: nothing is sent, the game keeps the last value. ' +
+    'The count goes on, so turning back finds the positions again.',
+  'channel.countWithOffset': 'Count {raw}, {offset} from Sync: {count}',
 
   'mapping.notch': 'Notch {n}',
   'mapping.area': 'Area {n}',
   'mapping.notchLower': 'notch {n}',
   'mapping.areaLower': 'area {n}',
+  'mapping.positionLower': 'position {n}',
 
   // ---------- dialogs ----------
   'dialog.saveFailed': 'Could not save.',
@@ -171,7 +193,8 @@ export default {
   'portDialog.title': '{port} settings',
   'portDialog.mask': 'Mask',
   'portDialog.maskHint':
-    '<code>a</code> = analog value (0–1023), <code>b</code> = button (0 released, 1 pressed). ' +
+    '<code>a</code> = analog value (0–1023), <code>b</code> = button (0 released, 1 pressed), ' +
+    '<code>e</code> = encoder count (a whole number, can be negative). ' +
     'Everything else has to appear in the line as written: <code>{a,a,b}</code> reads <code>{512,340,1}</code>.',
   'portDialog.baudRate': 'Baud rate',
   'portDialog.lastLine': 'Last line received',
@@ -224,6 +247,27 @@ export default {
   'channelDialog.notchIncomplete': 'Notch {n}: enter a position and a value.',
   'channelDialog.areaIncomplete': 'Area {n}: fill in all four numbers.',
   'channelDialog.areaEmpty': 'Area {n}: “from” and “to” must differ.',
+  'channelDialog.encoderStart': 'Start count',
+  'channelDialog.encoderClicks': 'Clicks per position',
+  'channelDialog.encoderPositions': 'Positions in game',
+  'channelDialog.encoderValueFrom': 'First position’s value',
+  'channelDialog.encoderValueTo': 'Last position’s value',
+  'channelDialog.encoderFromDescription': 'From description',
+  'channelDialog.encoderFromDescriptionTitle': 'Positions and values from the feature’s description',
+  'channelDialog.encoderNoDescription': 'The feature’s description gives no range',
+  'channelDialog.encoderSummary':
+    'Positions at counts {start} to {end}, the value changing by {step} per position. Before and past them nothing is sent.',
+  'channelDialog.encoderOffset':
+    'Sync adds {offset} to the count, until the port is closed (an Arduino starts counting again when it is opened).',
+  'channelDialog.countMapped': 'Count {count} → position {n} → {value}',
+  'channelDialog.countBelow': 'Count {count}: before the first position, nothing is sent',
+  'channelDialog.countAbove': 'Count {count}: past the last position, nothing is sent',
+  'channelDialog.count': 'Count {count}',
+  'channelDialog.startInvalid': 'The start count must be a whole number.',
+  'channelDialog.clicksInvalid': 'Clicks per position must be a whole number from 1 to {max}.',
+  'channelDialog.positionsInvalid': 'Positions in game must be a whole number from 2 to {max}.',
+  'channelDialog.encoderValuesMissing': 'Enter the values of the first and the last position.',
+  'channelDialog.encoderValuesSame': 'The first and the last position need different values.',
 
   // ---------- virtual devices ----------
   'devices.tab': 'Virtual devices',

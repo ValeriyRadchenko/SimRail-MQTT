@@ -88,6 +88,17 @@ export interface Binding {
   // Button channels.
   pressed?: number;
   released?: number;
+  // Encoder channels (see joysticks/mapping.ts).
+  /** Count of the first position. */
+  start?: number;
+  /** Counts from one position to the next, e.g. 2 when a notch of the wheel counts 2. */
+  clicksPerPosition?: number;
+  /** How many positions the control in game has. */
+  positionCount?: number;
+  /** Value of the first position… */
+  valueFrom?: number;
+  /** …and of the last; the others are evenly in between. */
+  valueTo?: number;
 }
 
 /** A button channel a virtual device reads. */
@@ -190,6 +201,10 @@ export type SettingsChange =
   | { kind: 'remove-device'; id: string };
 
 export const DEFAULT_BAUD_RATE = 9600;
+export const MAX_ENCODER_POSITIONS = 1000;
+export const MAX_CLICKS_PER_POSITION = 1000;
+/** An encoder's count stays well within a 32-bit long on the Arduino. */
+const MAX_ENCODER_COUNT = 1_000_000_000;
 
 export function defaultSerialJoystick(port: string): SerialJoystickSettings {
   return { port, enabled: false, baudRate: DEFAULT_BAUD_RATE, mask: DEFAULT_MASK };
@@ -285,6 +300,14 @@ function featureTopic(raw: unknown): string {
   return feature;
 }
 
+/** A whole number from `min` to `max`. */
+function wholeNumber(raw: unknown, what: string, min: number, max: number): number {
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < min || raw > max) {
+    fail(`${what} must be a whole number from ${min} to ${max}.`);
+  }
+  return raw;
+}
+
 function bool(raw: unknown, what: string): boolean {
   if (typeof raw !== 'boolean') fail(`"${what}" must be true or false.`);
   return raw;
@@ -313,6 +336,20 @@ export function parseBinding(raw: unknown): Binding {
   if (raw.areas !== undefined) binding.areas = list(raw.areas, ['Area', 'Areas'], 50, parseArea);
   if (raw.pressed !== undefined) binding.pressed = number(raw.pressed, 'Pressed value');
   if (raw.released !== undefined) binding.released = number(raw.released, 'Released value');
+  if (raw.start !== undefined) binding.start = wholeNumber(raw.start, 'Start', -MAX_ENCODER_COUNT, MAX_ENCODER_COUNT);
+  if (raw.clicksPerPosition !== undefined) {
+    binding.clicksPerPosition = wholeNumber(raw.clicksPerPosition, 'Clicks per position', 1, MAX_CLICKS_PER_POSITION);
+  }
+  if (raw.positionCount !== undefined) {
+    binding.positionCount = wholeNumber(raw.positionCount, 'Number of positions', 2, MAX_ENCODER_POSITIONS);
+  }
+  if (raw.valueFrom !== undefined) binding.valueFrom = number(raw.valueFrom, 'Value of the first position');
+  if (raw.valueTo !== undefined) binding.valueTo = number(raw.valueTo, 'Value of the last position');
+  const encoder = [binding.positionCount, binding.valueFrom, binding.valueTo];
+  if (encoder.some((v) => v !== undefined)) {
+    if (encoder.some((v) => v === undefined)) fail('An encoder needs the number of positions and the values of the first and the last.');
+    if (binding.valueFrom === binding.valueTo) fail('The first and the last position must have different values.');
+  }
   return binding;
 }
 

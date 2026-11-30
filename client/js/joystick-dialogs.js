@@ -1,13 +1,19 @@
-import { AxisMeter } from './axis-meter.js';
+import { AxisMeter, EncoderMeter } from './axis-meter.js';
 import {
   ANALOG_MAX,
+  DEFAULT_CLICKS_PER_POSITION,
+  DEFAULT_ENCODER_START,
   DEFAULT_PRESSED,
   DEFAULT_RELEASED,
   DEFAULT_TOLERANCE,
+  MAX_CLICKS_PER_POSITION,
+  MAX_ENCODER_POSITIONS,
   channelLabel,
+  encoderRange,
   formatValue,
   resolveAnalog,
   resolveButton,
+  resolveEncoder,
 } from './axis-mapping.js';
 import { featureHint, featureOptionsHtml } from './features.js';
 import { t } from './i18n.js';
@@ -24,6 +30,38 @@ export function readNumber(input) {
 }
 
 export const fieldValue = (n) => (Number.isFinite(n) ? String(n) : '');
+
+/** An encoder's fields and the draft's properties they edit. */
+const ENCODER_FIELDS = {
+  'encoder-start': 'start',
+  'encoder-clicks': 'clicksPerPosition',
+  'encoder-positions': 'positionCount',
+  'encoder-value-from': 'valueFrom',
+  'encoder-value-to': 'valueTo',
+};
+/** Positions for an encoder when the description doesn't give whole steps (0, 0.1 … 1 on 0–1). */
+const DEFAULT_ENCODER_POSITIONS = 11;
+
+/**
+ * An encoder's positions and values from its feature's description: one position per whole step
+ * across the documented range ("0–43" -> 44 positions, 0 to 43), else 11 positions across it.
+ */
+function encoderDefaults(range) {
+  if (!range?.documented) return { positionCount: DEFAULT_ENCODER_POSITIONS, valueFrom: 0, valueTo: DEFAULT_ENCODER_POSITIONS - 1 };
+  const { min, max, step } = range;
+  const whole = step >= 1 ? Math.round((max - min) / step) + 1 : 0;
+  const positionCount = whole >= 2 && whole <= MAX_ENCODER_POSITIONS ? whole : DEFAULT_ENCODER_POSITIONS;
+  return { positionCount, valueFrom: min, valueTo: max };
+}
+
+/** 14 with offset 6 -> "14 + 6 = 20"; no offset -> "14" */
+function countText(raw, offset) {
+  if (!offset) return String(raw);
+  return `${raw} ${offset > 0 ? '+' : '−'} ${Math.abs(offset)} = ${raw + offset}`;
+}
+
+/** 0.1 -> "+0.1" */
+const signedValue = (n) => (n > 0 ? `+${formatValue(n)}` : formatValue(n));
 
 /**
  * A modal <dialog> holding a form: close buttons ([data-close]), an error line, and a Save that
@@ -140,8 +178,9 @@ export class PortDialog extends ModalForm {
 
 /**
  * What one channel of a joystick does on the selected locomotive: the feature it drives and,
- * for analog channels, notches and areas; for buttons, the values for pressed and released.
- * Edits are previewed live against the lever's position and only saved with Save.
+ * for analog channels, notches and areas; for buttons, the values for pressed and released; for
+ * encoders, its positions. Edits are previewed live against the lever's position and only saved
+ * with Save.
  */
 export class ChannelDialog extends ModalForm {
   #onSave;
@@ -150,19 +189,35 @@ export class ChannelDialog extends ModalForm {
   /** The binding being edited; numbers are NaN while a field is empty or invalid. */
   #draft = null;
   #meter;
+  #encoderMeter;
   #input = null;
   #raw = null;
+  /** What Sync added to an encoder's count. */
+  #offset = 0;
+  /** The encoder's fields were edited: choosing another feature no longer fills them in. */
+  #encoderEdited = false;
 
   /** @param {{ onSave: (change: object) => Promise<{ ok: boolean, error?: string }> }} callbacks */
   constructor(dialog, { onSave }) {
     super(dialog);
     this.#onSave = onSave;
     this.#meter = new AxisMeter(this.$('meter'));
+    this.#encoderMeter = new EncoderMeter(this.$('encoder-meter'));
 
     this.$('feature').addEventListener('change', () => {
       this.#draft.feature = this.$('feature').value;
+      // A new encoder takes its positions from the feature, until they are edited.
+      if (this.#ctx.kind === 'encoder' && !this.#ctx.binding && !this.#encoderEdited) this.#fillEncoder();
       this.#renderFeature();
     });
+    for (const [role, field] of Object.entries(ENCODER_FIELDS)) {
+      this.$(role).addEventListener('input', () => {
+        this.#draft[field] = readNumber(this.$(role));
+        this.#encoderEdited = true;
+        this.#renderDraft();
+      });
+    }
+    this.$('encoder-from-description').addEventListener('click', () => this.#fillEncoder());
     this.$('tolerance').addEventListener('input', () => {
       this.#draft.tolerance = readNumber(this.$('tolerance'));
       this.#renderDraft();
@@ -184,13 +239,22 @@ export class ChannelDialog extends ModalForm {
     return this.isOpen ? this.#ctx.joystick.port : null;
   }
 
+  /** Channel shown while open, else null. */
+  get channel() {
+    return this.isOpen ? this.#ctx.channel : null;
+  }
+
   /**
    * @param {{ joystick: object, channel: number, locomotive: string, binding: object | null,
-   *           features: { topic, title, groupTitle, description, range }[], input: object | null }} ctx
+   *           features: { topic, title, groupTitle, description, range }[], input: object | null,
+   *           offset: number }} ctx  offset: what Sync added to an encoder's count
    */
-  open({ joystick, channel, locomotive, binding, features, input }) {
+  open({ joystick, channel, locomotive, binding, features, input, offset }) {
     const kind = joystick.channels[channel];
     this.#ctx = { joystick, channel, kind, locomotive, binding, features };
+    this.#offset = offset;
+    this.#encoderEdited = false;
+    const encoder = binding?.positionCount !== undefined ? binding : encoderDefaults(null);
     this.#draft = {
       feature: binding?.feature ?? '',
       tolerance: binding?.tolerance ?? DEFAULT_TOLERANCE,
@@ -198,6 +262,11 @@ export class ChannelDialog extends ModalForm {
       areas: (binding?.areas ?? []).map((a) => ({ ...a })),
       pressed: binding?.pressed ?? DEFAULT_PRESSED,
       released: binding?.released ?? DEFAULT_RELEASED,
+      start: binding?.start ?? DEFAULT_ENCODER_START,
+      clicksPerPosition: binding?.clicksPerPosition ?? DEFAULT_CLICKS_PER_POSITION,
+      positionCount: encoder.positionCount,
+      valueFrom: encoder.valueFrom,
+      valueTo: encoder.valueTo,
     };
 
     this.$('title').textContent = `${joystick.name} · ${channelLabel(joystick, channel)}`;
@@ -206,9 +275,13 @@ export class ChannelDialog extends ModalForm {
     this.$('tolerance').value = fieldValue(this.#draft.tolerance);
     this.$('pressed').value = fieldValue(this.#draft.pressed);
     this.$('released').value = fieldValue(this.#draft.released);
+    this.#renderEncoderFields();
     for (const el of this.dialog.querySelectorAll('input[aria-invalid]')) el.removeAttribute('aria-invalid');
     this.$('analog').hidden = kind !== 'analog';
     this.$('button').hidden = kind !== 'button';
+    this.$('encoder').hidden = kind !== 'encoder';
+    this.$('meter').hidden = kind === 'encoder';
+    this.$('encoder-meter').hidden = kind !== 'encoder';
     this.$('remove').hidden = !binding;
 
     this.#renderRows();
@@ -225,6 +298,13 @@ export class ChannelDialog extends ModalForm {
     const value = input?.values?.[this.#ctx.channel];
     this.#raw = Number.isFinite(value) ? value : null;
     this.#renderValue();
+  }
+
+  /** Sync changed what is added to the encoder's count. */
+  setOffset(offset) {
+    if (!this.isOpen) return;
+    this.#offset = offset;
+    this.#renderDraft();
   }
 
   submit() {
@@ -288,6 +368,13 @@ export class ChannelDialog extends ModalForm {
     this.$('areas').querySelector('tr:last-child input[data-field="from"]')?.focus();
   }
 
+  /** The encoder's positions and values from the feature's description. */
+  #fillEncoder() {
+    Object.assign(this.#draft, encoderDefaults(this.#feature()?.range));
+    this.#renderEncoderFields();
+    this.#renderDraft();
+  }
+
   async #remove() {
     const { joystick, channel, locomotive } = this.#ctx;
     const label = channelLabel(joystick, channel);
@@ -307,6 +394,20 @@ export class ChannelDialog extends ModalForm {
         return { error: t('channelDialog.buttonValuesMissing') };
       }
       return { binding: { ...base, pressed: d.pressed, released: d.released } };
+    }
+
+    if (kind === 'encoder') {
+      const { start, clicksPerPosition, positionCount, valueFrom, valueTo } = d;
+      if (!Number.isInteger(start)) return { error: t('channelDialog.startInvalid') };
+      if (!Number.isInteger(clicksPerPosition) || clicksPerPosition < 1 || clicksPerPosition > MAX_CLICKS_PER_POSITION) {
+        return { error: t('channelDialog.clicksInvalid', { max: MAX_CLICKS_PER_POSITION }) };
+      }
+      if (!Number.isInteger(positionCount) || positionCount < 2 || positionCount > MAX_ENCODER_POSITIONS) {
+        return { error: t('channelDialog.positionsInvalid', { max: MAX_ENCODER_POSITIONS }) };
+      }
+      if (![valueFrom, valueTo].every(Number.isFinite)) return { error: t('channelDialog.encoderValuesMissing') };
+      if (valueFrom === valueTo) return { error: t('channelDialog.encoderValuesSame') };
+      return { binding: { ...base, start, clicksPerPosition, positionCount, valueFrom, valueTo } };
     }
 
     if (!Number.isFinite(d.tolerance) || d.tolerance < 0) return { error: t('channelDialog.toleranceInvalid') };
@@ -334,8 +435,18 @@ export class ChannelDialog extends ModalForm {
     select.value = this.#draft.feature;
   }
 
+  #renderEncoderFields() {
+    for (const [role, field] of Object.entries(ENCODER_FIELDS)) {
+      this.$(role).value = fieldValue(this.#draft[field]);
+      this.$(role).removeAttribute('aria-invalid');
+    }
+  }
+
   #renderFeature() {
     const feature = this.#feature();
+    const fromDescription = this.$('encoder-from-description');
+    fromDescription.disabled = !feature?.range.documented;
+    fromDescription.title = t(feature?.range.documented ? 'channelDialog.encoderFromDescriptionTitle' : 'channelDialog.encoderNoDescription');
     this.$('feature-hint').textContent = feature ? featureHint(feature) : t('channelDialog.featureHint');
     this.$('description-box').hidden = !feature?.description;
     this.$('description').textContent = feature?.description ?? '';
@@ -387,10 +498,29 @@ export class ChannelDialog extends ModalForm {
     this.#renderDraft();
   }
 
-  /** The draft's notches/areas changed. */
+  /** The draft's notches/areas or encoder positions changed. */
   #renderDraft() {
     this.#meter.setBinding(this.#draft);
+    this.#encoderMeter.setBinding(this.#draft);
+    const range = encoderRange(this.#draft);
+    const encoder = this.#ctx.kind === 'encoder';
+    this.$('scale-min').textContent = encoder ? (range?.start ?? '') : '0';
+    this.$('scale-max').textContent = encoder ? (range?.end ?? '') : String(ANALOG_MAX);
+    if (encoder) this.#renderEncoderSummary(range);
     this.#renderValue();
+  }
+
+  #renderEncoderSummary(range) {
+    const d = this.#draft;
+    const summary = this.$('encoder-summary');
+    summary.hidden = !range;
+    if (range) {
+      const step = signedValue((d.valueTo - d.valueFrom) / (range.count - 1));
+      summary.textContent = t('channelDialog.encoderSummary', { start: range.start, end: range.end, step });
+    }
+    const offset = this.$('encoder-offset');
+    offset.hidden = !this.#offset;
+    offset.textContent = this.#offset ? t('channelDialog.encoderOffset', { offset: this.#offset > 0 ? `+${this.#offset}` : this.#offset }) : '';
   }
 
   /** The live value (or how it maps) changed. */
@@ -398,6 +528,7 @@ export class ChannelDialog extends ModalForm {
     const { kind, joystick } = this.#ctx;
     const raw = this.#raw;
     this.#meter.setValue(kind === 'analog' ? raw : null);
+    this.#encoderMeter.setValue(kind === 'encoder' && raw !== null ? raw + this.#offset : null);
     for (const button of this.dialog.querySelectorAll('[data-action="capture"]')) button.disabled = raw === null;
 
     const hit = kind === 'analog' && raw !== null ? resolveAnalog(this.#draft, raw) : null;
@@ -417,12 +548,29 @@ export class ChannelDialog extends ModalForm {
       readout.dataset.kind = 'value';
       const value = formatValue(resolveButton(this.#draft, raw).value);
       readout.textContent = `${t(raw ? 'common.pressed' : 'common.released')} → ${value}`;
+    } else if (kind === 'encoder') {
+      this.#renderEncoderReadout(readout, raw);
     } else if (!hit) {
       readout.textContent = t('channelDialog.rawOutside', { raw });
     } else {
       readout.dataset.kind = 'value';
       const where = t(`mapping.${hit.kind}Lower`, { n: hit.index + 1 });
       readout.textContent = t('channelDialog.rawMapped', { raw, where, value: formatValue(hit.value) });
+    }
+  }
+
+  #renderEncoderReadout(readout, raw) {
+    const count = raw + this.#offset;
+    const text = countText(raw, this.#offset);
+    const range = encoderRange(this.#draft);
+    const hit = resolveEncoder(this.#draft, count);
+    if (hit) {
+      readout.dataset.kind = 'value';
+      readout.textContent = t('channelDialog.countMapped', { count: text, n: hit.index, value: formatValue(hit.value) });
+    } else if (range) {
+      readout.textContent = t(count < range.start ? 'channelDialog.countBelow' : 'channelDialog.countAbove', { count: text });
+    } else {
+      readout.textContent = t('channelDialog.count', { count: text });
     }
   }
 }

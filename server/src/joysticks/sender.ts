@@ -1,7 +1,8 @@
-import type { JoystickInfo, JoystickInput } from '../protocol.js';
-import type { Settings } from '../settings/schema.js';
+import { EventEmitter } from 'node:events';
+import type { EncoderOffset, JoystickInfo, JoystickInput, SyncErrorCode } from '../protocol.js';
+import type { Binding, Settings } from '../settings/schema.js';
 import type { ChannelKind } from './mask.js';
-import { resolveAnalog, resolveButton } from './mapping.js';
+import { encoderRange, nearestPosition, resolveAnalog, resolveButton, resolveEncoder, type Resolved } from './mapping.js';
 
 export interface SenderOptions {
   /** Publishes a float to a SimRail input topic. */
@@ -10,6 +11,26 @@ export interface SenderOptions {
   channelsOf: (port: string) => ChannelKind[];
   /** At most one value per feature this often; the last one always goes out. */
   intervalMs: number;
+}
+
+/** One channel's assignment on a locomotive. */
+type ChannelRef = Pick<Binding, 'locomotive' | 'joystick' | 'channel'>;
+
+const offsetKey = (ref: ChannelRef) => `${ref.locomotive}\n${ref.joystick}\n${ref.channel}`;
+
+/** Sync didn't work: `code` tells the UI why; the message is for the log. */
+export class SyncError extends Error {
+  readonly code: SyncErrorCode;
+
+  constructor(code: SyncErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+interface SenderEvents {
+  /** An encoder was synced, or offsets were dropped. */
+  offsets: [EncoderOffset[]];
 }
 
 interface Slot {
@@ -30,8 +51,11 @@ interface Slot {
  * - Nothing is sent while paused or while SimRail isn't connected. When sending starts again (resume,
  *   connect, other train, changed settings), the levers' current values are sent, so the game
  *   matches the hardware.
+ * - An encoder's count only means something once it is lined up with the game: Sync adds an offset
+ *   so that its current count is the position the control has in game. Offsets last while the
+ *   joystick is read (an Arduino restarts its count when the port is opened again).
  */
-export class JoystickSender {
+export class JoystickSender extends EventEmitter<SenderEvents> {
   private readonly options: SenderOptions;
   private settings: Settings | null = null;
   private connected = false;
@@ -40,14 +64,19 @@ export class JoystickSender {
   /** topic -> last value published, as float32 (what the game receives) */
   private readonly lastSent = new Map<string, number>();
   private readonly slots = new Map<string, Slot>();
+  /** offsetKey -> counts added to the encoder's count by Sync */
+  private readonly offsets = new Map<string, EncoderOffset>();
   private wasActive = false;
 
   constructor(options: SenderOptions) {
+    super();
     this.options = options;
   }
 
   setSettings(settings: Settings): void {
     this.settings = settings;
+    // A removed assignment forgets its sync.
+    this.dropOffsets((o) => settings.bindings.some((b) => offsetKey(b) === offsetKey(o)));
     // Assignments, notches or the locomotive may have changed: bring the game in line.
     this.resync();
   }
@@ -67,9 +96,61 @@ export class JoystickSender {
 
   /** Ports that stopped being read no longer have current values. */
   onJoysticks(joysticks: JoystickInfo[]): void {
+    const isOpen = (port: string) => joysticks.find((j) => j.port === port)?.state === 'open';
     for (const port of this.latest.keys()) {
-      if (joysticks.find((j) => j.port === port)?.state !== 'open') this.latest.delete(port);
+      if (!isOpen(port)) this.latest.delete(port);
     }
+    // Read again, an Arduino starts counting from 0: its encoders need syncing again.
+    this.dropOffsets((o) => isOpen(o.joystick));
+  }
+
+  /** Offsets of the synced encoders. */
+  getOffsets(): EncoderOffset[] {
+    return [...this.offsets.values()];
+  }
+
+  /** The encoder assignment Sync would line up; throws a SyncError when it can't. */
+  encoderToSync(ref: ChannelRef): Binding {
+    const binding = this.settings?.bindings.find((b) => offsetKey(b) === offsetKey(ref));
+    const name = `${ref.joystick} channel ${ref.channel + 1}`;
+    if (!binding || this.options.channelsOf(ref.joystick)[ref.channel] !== 'encoder') {
+      throw new SyncError('not-encoder', `${name} is not an encoder assigned on ${ref.locomotive}.`);
+    }
+    if (!encoderRange(binding)) throw new SyncError('not-set-up', `${name} has no positions set up.`);
+    if (this.latest.get(ref.joystick)?.[ref.channel] === undefined) {
+      throw new SyncError('no-count', `${name}: no count read yet.`);
+    }
+    return binding;
+  }
+
+  /**
+   * Line an encoder up with the game: from now on its current count is the position whose value
+   * is closest to `gameValue`, the control's value in game. Returns the offset.
+   */
+  syncEncoder(ref: ChannelRef, gameValue: number): number {
+    // Checked again: the settings or the joystick may have changed while the game was asked.
+    const binding = this.encoderToSync(ref);
+    const range = encoderRange(binding)!;
+    const count = this.latest.get(ref.joystick)![ref.channel]!;
+    const offset = range.start + nearestPosition(binding, gameValue)! * range.clicks - count;
+    const key = offsetKey(ref);
+    if (offset === 0) this.offsets.delete(key);
+    else this.offsets.set(key, { locomotive: ref.locomotive, joystick: ref.joystick, channel: ref.channel, offset });
+    this.emit('offsets', this.getOffsets());
+    // Sends the position's value: the game's own value is put on the position if it was between two.
+    this.evaluate(ref.joystick);
+    return offset;
+  }
+
+  /** Forget the offsets `keep` says no to. */
+  private dropOffsets(keep: (offset: EncoderOffset) => boolean): void {
+    let dropped = false;
+    for (const [key, offset] of this.offsets) {
+      if (keep(offset)) continue;
+      this.offsets.delete(key);
+      dropped = true;
+    }
+    if (dropped) this.emit('offsets', this.getOffsets());
   }
 
   /**
@@ -120,8 +201,19 @@ export class JoystickSender {
       if (binding.locomotive !== locomotive || binding.joystick !== port) continue;
       const raw = values[binding.channel];
       if (raw === undefined) continue;
-      const resolved = channels[binding.channel] === 'button' ? resolveButton(binding, raw) : resolveAnalog(binding, raw);
+      const resolved = this.resolve(channels[binding.channel], binding, raw);
       if (resolved) this.queue(binding.feature, Math.fround(resolved.value));
+    }
+  }
+
+  private resolve(kind: ChannelKind | undefined, binding: Binding, raw: number): Resolved | null {
+    switch (kind) {
+      case 'button':
+        return resolveButton(binding, raw);
+      case 'encoder':
+        return resolveEncoder(binding, raw + (this.offsets.get(offsetKey(binding))?.offset ?? 0));
+      default:
+        return resolveAnalog(binding, raw);
     }
   }
 

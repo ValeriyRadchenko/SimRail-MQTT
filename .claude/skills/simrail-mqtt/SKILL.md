@@ -46,7 +46,7 @@ electron/main.ts: runs the server (dist/) in a utility process + a window on htt
 | Which features a locomotive has | `client/js/features.js` (catalogue + live topics) |
 | A setting | `server/src/settings/schema.ts` (type, `parse*`, `SettingsChange`, `applyChange`), README "Settings file" |
 | Reading joysticks | `server/src/joysticks/serial.ts`, `controllers.ts` (SDL), `mask.ts`, `manager.ts`, `fake.ts` |
-| What reaches the game | `server/src/joysticks/sender.ts` (rate limit, pause, resync), `mapping.ts` |
+| What reaches the game | `server/src/joysticks/sender.ts` (rate limit, pause, resync, encoder offsets), `mapping.ts` |
 | MQTT, topics, catalogue | `server/src/simrail/*`, `server/data/*.json` |
 | Desktop window, menu | `electron/main.ts`, `strings.ts`; page <-> menu via `bridge.ts`, `preload.cts`, `window.desktopApp` in `main.js` |
 | Packaging, release | `electron-builder.js`, `.github/workflows/release.yml`, `tsconfig.build.json` |
@@ -65,8 +65,10 @@ electron/main.ts: runs the server (dist/) in a utility process + a window on htt
   `client/js/devices.js` mirrors `server/src/devices/logic.ts`. Defaults (baud rate, mask,
   `CONTROLLER_PREFIX`, pulse limits) are repeated in the client too. Change both sides together.
 - **Channels**: a joystick's values in order; serial ones from the mask (`{a,a,b}`), controllers'
-  axes, then buttons, then each hat as four buttons. Axes are 0–1023, buttons 0/1. The server names
-  them "Axis 1", "Button 3", "Hat 1 up"; the client translates those (`channelLabel`).
+  axes, then buttons, then each hat as four buttons. Axes are 0–1023, buttons 0/1, encoders (`e`,
+  serial only) any whole number. The server names them "Axis 1", "Button 3", "Encoder 1", "Hat 1 up";
+  the client translates those (`channelLabel`). An encoder's offset from Sync is runtime state in
+  sender.ts (not a setting), sent to the client as `encoder-offsets`.
 - **UI preferences** are in localStorage (`client/js/storage.js`): `simrail.language`,
   `simrail.testing.collapsed`, `simrail.testing.hidden`, `simrail.slider.live`, `joysticks-tab`.
   Everything else is in settings/config.json.
@@ -97,7 +99,8 @@ There are no unit tests. Check the parts you touched:
 2. `npm run check-translations` if texts changed.
 3. Run it without the game or hardware: `npm run fake-simrail` (a broker that acts like SimRail;
    type `set drive_handle 12` in its terminal) and `--fake-joystick` (FAKE1 `{a,a}` sweeping,
-   FAKE2 four buttons with mask `{b,b,b,b}`). See the README's "Developing without the game".
+   FAKE2 four buttons with mask `{b,b,b,b}`, FAKE3 an encoder with mask `{e}`). See the README's
+   "Developing without the game".
 4. In the desktop app: `npm run build` first (the app runs dist/; client/ is served as is). Then use
    [scripts/drive-app.mjs](scripts/drive-app.mjs) to start it isolated, run JS in the page, click
    menu items and take screenshots (read the PNGs to look at them).

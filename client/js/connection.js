@@ -12,12 +12,14 @@
 //                                       state, error?, channels, labels, layout? }] }
 //   { type: 'joystick-input', input: { port, line?, values: number[] | null, receivedAt } }
 //   { type: 'device-state', state: { id, value: number | null } }   a step switch's position
-//   { type: 'result', requestId, ok, error? }     answer to update-settings
+//   { type: 'encoder-offsets', offsets: [{ locomotive, joystick, channel, offset }] }   from Sync
+//   { type: 'result', requestId, ok, error?, errorCode? }   answer to update-settings, sync-encoder
 // Client -> server:
 //   { type: 'publish', requestId, topic, value }
 //   { type: 'request-topics' }
 //   { type: 'watch', topic | null }              follow one topic's value (this tab)
 //   { type: 'update-settings', requestId, change }  see SettingsChange in server/src/settings/schema.ts
+//   { type: 'sync-encoder', requestId, locomotive, joystick, channel }  line an encoder up with the game
 
 import { t } from './i18n.js';
 
@@ -71,7 +73,15 @@ export class ServerConnection extends EventTarget {
     return this.#request({ type: 'update-settings', change });
   }
 
-  /** Send a message that the server answers; resolves to { ok, error? }. */
+  /**
+   * Line an encoder up with its control in game (its offset arrives as 'encoder-offsets').
+   * Resolves to { ok, error?, errorCode? }.
+   */
+  syncEncoder({ locomotive, joystick, channel }) {
+    return this.#request({ type: 'sync-encoder', locomotive, joystick, channel });
+  }
+
+  /** Send a message that the server answers; resolves to { ok, error?, errorCode? }. */
   #request(message) {
     if (!this.isOpen) return Promise.resolve({ ok: false, error: t('connection.offline') });
 
@@ -114,7 +124,7 @@ export class ServerConnection extends EventTarget {
     if (message.type === 'publish-result' || message.type === 'result') {
       const settle = this.#pending.get(message.requestId);
       this.#pending.delete(message.requestId);
-      settle?.({ ok: message.ok, error: message.error });
+      settle?.({ ok: message.ok, error: message.error, errorCode: message.errorCode });
       return;
     }
     this.dispatchEvent(new CustomEvent('message', { detail: message }));

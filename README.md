@@ -136,9 +136,11 @@ turned on are opened (opening a port resets most Arduinos and keeps other progra
 IDE, from using it). Read ports are reopened when they are plugged back in.
 
 - **Settings** (per serial port): the **mask** and the baud rate (default 9600). In the mask, `a` is an
-  analog value (a whole number, 0–1023 from `analogRead`), `b` a button (0 released, 1 pressed), and
+  analog value (a whole number, 0–1023 from `analogRead`), `b` a button (0 released, 1 pressed), `e`
+  an encoder's count (a whole number that can be negative, see [Encoders](#encoders)), and
   everything else has to appear in the line as written; spaces around it don't matter. The default
-  `{a,a}` reads `{512,340}` as two axes; `{a,a,b}` reads `{512,340,1}`. A line that doesn't match
+  `{a,a}` reads `{512,340}` as two axes; `{a,a,b}` reads `{512,340,1}`; `{a,a,e}` reads
+  `{512,340,-14}` as two axes and an encoder. A line that doesn't match
   (e.g. the first one, cut off when the port is opened) is skipped, and the card says so.
 - **Locomotive**: the train whose assignments are shown and edited. Preselected the first time a
   train is recognised in game.
@@ -150,9 +152,10 @@ IDE, from using it). Read ports are reopened when they are plugged back in.
   - **Analog areas**: raw *from*–*to* mapped linearly onto *value from*–*value to* (from > to
     reverses the direction). Notches win where they overlap an area.
   - Buttons: the values for pressed and released (default 1 and 0).
+  - Encoders: their positions, see [Encoders](#encoders).
 
-  The track at the top shows the areas, notch bands and the lever, and what the current position
-  maps to, before anything is saved.
+  The track at the top shows the areas, notch bands and the lever (an encoder's positions and its
+  count), and what the current position maps to, before anything is saved.
 
 ### Game controllers
 
@@ -174,6 +177,34 @@ on, and are read again when plugged back in.
   or edit the id in the settings file). Hover a controller's name to see its id.
 - No settings beyond **Read**. If SDL can't be loaded, the app still runs with serial ports only
   (the console says why); `--no-controllers` doesn't load it at all.
+
+### Encoders
+
+An encoder is a wheel that turns endlessly; the Arduino counts its clicks and prints the count,
+read with `e` in the mask. The controls it drives in game have a set number of positions (a power
+controller's 0–43), so the count is turned into one of them:
+
+- **Start count**: the count of the first position (default 0).
+- **Clicks per position**: how far the count goes from one position to the next. An encoder that
+  counts 2 per notch of the wheel takes 2: counts 0 and 1 are the first position, 2 and 3 the
+  second, 4 and 5 the third…
+- **Positions in game**, and the **values** of the first and last position; the others are evenly in
+  between: 0 to 43 over 44 positions sends 0, 1, … 43; -1 to 1 over 21 positions sends -1, -0.9, … 1.
+  Choosing the feature fills them in from its description (**From description** does it again):
+  one position per whole step of a documented range, else 11 positions across it.
+
+The dialog shows where the positions are (*Positions at counts 0 to 86*). Before the first and
+past the last nothing is sent, but the Arduino keeps counting, so turning the wheel back finds the
+positions where it left them: turning 5 notches below the first position takes 5 notches back up
+before the control moves again.
+
+**Sync** (next to *Edit* on the card) lines the encoder up with the control in game: the app reads
+the control's value from SimRail and adds an offset to the count, so that the wheel's current
+position is that value's position (the nearest one, if the value is between two). The card shows the
+offset (*position 12 · offset +30*). The offset isn't saved: it lasts while the port is being read.
+Opening the port again (unplugged, Read turned off and on, the app restarted) restarts most
+Arduinos, which count from 0 again, so sync again then. Sync needs SimRail connected and the train
+in game to have the input; it works while sending is paused.
 
 ### Sending to SimRail
 
@@ -308,7 +339,23 @@ aside to `config.invalid-<time>.json`.
 `channel` is the 0-based position of the value in the mask (`1` = *Axis 2* with `{a,a}`).
 For a controller it is the position in its channel list (axes, buttons, hats; *Button 1* of a
 controller with 5 axes is `5`). Button channels have `pressed` / `released` instead of
-`tolerance`, `notches` and `areas`.
+`tolerance`, `notches` and `areas`. Encoder channels have `start` (default 0),
+`clicksPerPosition` (1–1000, default 1), `positionCount` (2–1000) and `valueFrom` / `valueTo`
+(the first and last position's values, which must differ):
+
+```json
+{
+  "locomotive": "4E (EU07/EP07)",
+  "joystick": "COM3",
+  "channel": 2,
+  "feature": "physics_input_general/drive_handle",
+  "start": 0,
+  "clicksPerPosition": 2,
+  "positionCount": 44,
+  "valueFrom": 0,
+  "valueTo": 43
+}
+```
 
 A device's `inputs` are button channels, numbered the same way. What they do depends on `type`:
 `combo` takes 1–6 and a rule per combination (`when` has one of `pressed` / `released` / `any` per
@@ -364,8 +411,8 @@ list brake              list inputs (optionally filtered)
 
 ### Without a joystick
 
-`npm run dev -- --fake-joystick` (or `FAKE_JOYSTICK=1`) lists two simulated joysticks instead of the
-PC's COM ports. Once read, they send lines 50 times a second; the first arrives cut off, like a real
+`npm run dev -- --fake-joystick` (or `FAKE_JOYSTICK=1`) lists three simulated joysticks instead of
+the PC's COM ports. Once read, they send lines 50 times a second; the first arrives cut off, like a real
 port opened mid-line. Game controllers are still listed (`--no-controllers` leaves them out).
 
 - `FAKE1`, `{a,a}`: axis 1 sweeps from end to end every 8 s, axis 2 rests in one of five notches
@@ -373,6 +420,10 @@ port opened mid-line. Game controllers are still listed (`--no-controllers` leav
 - `FAKE2`, four buttons: set its mask to `{b,b,b,b}`. Every 8 s: button 1 is held 0–1 s, button 2
   2–3 s, both 4–5 s (for a button combination), then button 3 is tapped twice and button 4 once
   (Up, Up, Down for a step switch).
+- `FAKE3`, an encoder: set its mask to `{e}`. It counts 2 per notch, from 0 a notch every 0.3 s up
+  to 30, down to -10 and up again (12 s a round), so with a start count of 0 it leaves the
+  positions and comes back. Pause sending, move the control with the fake SimRail's `set`, and
+  press Sync to try syncing.
 
 ## Layout
 
@@ -393,8 +444,8 @@ client/                          static frontend (served as-is)
   js/device-dialog.js            virtual device editor (Detect, rules, positions, pulse)
   js/devices.js                  virtual device logic for previews (mirrors the server's)
   js/features.js                 features a channel or device can drive on a locomotive
-  js/axis-mapping.js             raw value → notch / area → value (previews; mirrors the server's)
-  js/axis-meter.js               0–1023 track with notches, areas and the lever
+  js/axis-mapping.js             raw value → notch / area / encoder position → value (previews; mirrors the server's)
+  js/axis-meter.js               0–1023 track with notches, areas and the lever; an encoder's positions
 electron/
   main.ts                        desktop app: window, menu, runs the server in a utility process, quits it
   preload.cts                    window.desktopApp: the View menu <-> the page
@@ -411,8 +462,8 @@ server/
   src/joysticks/controllers.ts   game controllers through SDL: list, read, report changes
   src/joysticks/mask.ts          line format ("{a,a}") parsing
   src/joysticks/fake.ts          simulated joysticks (--fake-joystick)
-  src/joysticks/mapping.ts       raw value → notch / area → value (what is sent)
-  src/joysticks/sender.ts        sends changed values to SimRail, pause, resync
+  src/joysticks/mapping.ts       raw value → notch / area / encoder position → value (what is sent)
+  src/joysticks/sender.ts        sends changed values to SimRail, pause, resync, encoder offsets (Sync)
   src/devices/engine.ts          virtual devices: button edges -> values, step switch positions
   src/devices/logic.ts           rule matching, next position (mirrored in client/js/devices.js)
   src/settings/schema.ts         settings/config.json shape, validation, changes

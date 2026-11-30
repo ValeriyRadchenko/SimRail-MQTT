@@ -56,7 +56,10 @@ const joysticksView = new JoysticksView(
     portDialog: $('port-dialog'),
     channelDialog: $('channel-dialog'),
   },
-  { onChange: (change) => connection.updateSettings(change) },
+  {
+    onChange: (change) => connection.updateSettings(change),
+    onSync: (channel) => connection.syncEncoder(channel),
+  },
 );
 
 const devicesView = new DevicesView(
@@ -232,6 +235,9 @@ connection.addEventListener('message', ({ detail: message }) => {
       return;
     case 'device-state':
       devicesView.setDeviceState(message.state);
+      return;
+    case 'encoder-offsets':
+      joysticksView.setEncoderOffsets(message.offsets);
       return;
   }
   render();

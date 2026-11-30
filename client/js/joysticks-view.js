@@ -1,5 +1,5 @@
-import { AxisMeter } from './axis-meter.js';
-import { channelLabel, formatValue, resolveAnalog, resolveButton } from './axis-mapping.js';
+import { AxisMeter, EncoderMeter } from './axis-meter.js';
+import { channelLabel, encoderRange, formatValue, resolveAnalog, resolveButton, resolveEncoder } from './axis-mapping.js';
 import { featuresFor, featureTitle } from './features.js';
 import { quote, t, tOptional } from './i18n.js';
 import { ChannelDialog, PortDialog } from './joystick-dialogs.js';
@@ -15,6 +15,10 @@ const defaultJoystick = (port) =>
 /** A serial port that is read but silent for this long is flagged (controllers only report changes). */
 const STALE_MS = 2000;
 
+const offsetKey = (locomotive, port, channel) => `${locomotive}\n${port}\n${channel}`;
+/** 6 -> "+6" */
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -26,6 +30,7 @@ const escapeHtml = (s) =>
 export class JoysticksView {
   #els;
   #onChange;
+  #onSync;
   #portDialog;
   #channelDialog;
 
@@ -45,6 +50,8 @@ export class JoysticksView {
   #inputs = new Map();
   /** port -> { status, channels: [{ kind, meter?, raw, value, detail, state? }] } */
   #cards = new Map();
+  /** "locomotive\nport\nchannel" -> counts Sync added to an encoder's count (none: 0) */
+  #offsets = new Map();
   #autoPicked = false;
   #lastLocomotiveOptions = '';
 
@@ -52,11 +59,14 @@ export class JoysticksView {
    * @param {{ list: HTMLElement, count: HTMLElement, locomotive: HTMLSelectElement, notice: HTMLElement,
    *           sendingStatus: HTMLElement, sendingToggle: HTMLButtonElement,
    *           portDialog: HTMLDialogElement, channelDialog: HTMLDialogElement }} els
-   * @param {{ onChange: (change: object) => Promise<{ ok: boolean, error?: string }> }} callbacks
+   * @param {{ onChange: (change: object) => Promise<{ ok: boolean, error?: string }>,
+   *           onSync: (channel: { locomotive: string, joystick: string, channel: number }) =>
+   *             Promise<{ ok: boolean, error?: string, errorCode?: string }> }} callbacks
    */
-  constructor(els, { onChange }) {
+  constructor(els, { onChange, onSync }) {
     this.#els = els;
     this.#onChange = onChange;
+    this.#onSync = onSync;
     this.#portDialog = new PortDialog(els.portDialog, { onSave: onChange });
     this.#channelDialog = new ChannelDialog(els.channelDialog, { onSave: onChange });
 
@@ -72,6 +82,7 @@ export class JoysticksView {
       const port = button.closest('[data-port]').dataset.port;
       if (button.dataset.action === 'port-settings') this.#openPortDialog(port);
       if (button.dataset.action === 'channel') this.#openChannelDialog(port, Number(button.dataset.channel));
+      if (button.dataset.action === 'sync') void this.#sync(port, Number(button.dataset.channel), button);
     });
     els.list.addEventListener('change', (event) => {
       const toggle = event.target.closest('input[data-action="enable"]');
@@ -127,6 +138,14 @@ export class JoysticksView {
     for (const j of joysticks) this.#forwardToDialogs(j);
   }
 
+  /** Offsets of the synced encoders (all of them). */
+  setEncoderOffsets(offsets) {
+    this.#offsets = new Map(offsets.map((o) => [offsetKey(o.locomotive, o.joystick, o.channel), o.offset]));
+    for (const port of this.#cards.keys()) this.#renderLive(port);
+    const port = this.#channelDialog.port;
+    if (port !== null) this.#channelDialog.setOffset(this.#offsetFor(port, this.#channelDialog.channel));
+  }
+
   setInput(input) {
     this.#inputs.set(input.port, input);
     this.#renderLive(input.port);
@@ -158,6 +177,12 @@ export class JoysticksView {
     );
   }
 
+  /** What Sync added to an encoder's count on the selected locomotive. */
+  #offsetFor(port, channel) {
+    const locomotive = this.#settings?.locomotive;
+    return (locomotive && this.#offsets.get(offsetKey(locomotive, port, channel))) || 0;
+  }
+
   #inputFor(joystick) {
     return joystick.state === 'open' ? (this.#inputs.get(joystick.port) ?? null) : null;
   }
@@ -175,6 +200,25 @@ export class JoysticksView {
     this.#error = result.ok ? null : (result.error ?? t('joysticks.saveFailed'));
     this.#renderNotice();
     return result.ok;
+  }
+
+  /** Line an encoder up with its control in game; the new offset arrives as 'encoder-offsets'. */
+  async #sync(port, channel, button) {
+    const locomotive = this.#settings?.locomotive;
+    if (!locomotive) return;
+    button.disabled = true;
+    try {
+      const result = await this.#onSync({ locomotive, joystick: port, channel });
+      // The server words the reasons in English; the codes it sends with them are worded here.
+      this.#error = result.ok
+        ? null
+        : result.errorCode
+          ? tOptional(`syncError.${result.errorCode}`, result.error ?? '')
+          : (result.error ?? t('joysticks.syncFailed'));
+      this.#renderNotice();
+    } finally {
+      button.disabled = false;
+    }
   }
 
   /**
@@ -210,6 +254,7 @@ export class JoysticksView {
       binding,
       features: this.#featuresFor(locomotive, binding?.feature),
       input: this.#inputFor(joystick),
+      offset: this.#offsetFor(port, channel),
     });
   }
 
@@ -245,7 +290,8 @@ export class JoysticksView {
       const channels = [...card.querySelectorAll('.channel')].map((row) => {
         const channel = Number(row.dataset.channel);
         const meterEl = row.querySelector('[data-role="meter"]');
-        const meter = meterEl ? new AxisMeter(meterEl) : null;
+        const Meter = row.dataset.kind === 'encoder' ? EncoderMeter : AxisMeter;
+        const meter = meterEl ? new Meter(meterEl) : null;
         meter?.setBinding(this.#bindingFor(port, channel));
         return {
           kind: row.dataset.kind,
@@ -373,9 +419,9 @@ export class JoysticksView {
     const label = channelLabel(joystick, channel);
     const binding = this.#bindingFor(joystick.port, channel);
     const indicator =
-      kind === 'analog'
-        ? '<div class="channel-meter" data-role="meter"></div>'
-        : '<span class="pill" data-role="state">—</span>';
+      kind === 'button'
+        ? '<span class="pill" data-role="state">—</span>'
+        : '<div class="channel-meter" data-role="meter"></div>';
     const sendingState = this.#sendingState();
     const sent = sendingState === 'unknown' ? '' : t(`sent.${sendingState}`);
     const devices = this.#devicesUsing(joystick.port, channel);
@@ -393,11 +439,26 @@ export class JoysticksView {
         ${indicator}
         <span class="channel-raw" data-role="raw">—</span>
         <span class="channel-output">${output}</span>
-        <button type="button" class="btn btn-small btn-ghost" data-action="channel" data-channel="${channel}"
-          data-focus-key="channel:${escapeHtml(joystick.port)}:${channel}" ${locomotive ? '' : 'disabled'}
-          title="${escapeHtml(buttonTitle)}">
-          ${escapeHtml(t(binding ? 'common.edit' : 'channel.assign'))}</button>
+        <span class="channel-actions">
+          ${kind === 'encoder' && binding ? this.#syncButtonHtml(joystick, channel, binding) : ''}
+          <button type="button" class="btn btn-small btn-ghost" data-action="channel" data-channel="${channel}"
+            data-focus-key="channel:${escapeHtml(joystick.port)}:${channel}" ${locomotive ? '' : 'disabled'}
+            title="${escapeHtml(buttonTitle)}">
+            ${escapeHtml(t(binding ? 'common.edit' : 'channel.assign'))}</button>
+        </span>
       </li>`;
+  }
+
+  /** Sync: needs the count (the joystick read) and the control's value in game (SimRail connected). */
+  #syncButtonHtml(joystick, channel, binding) {
+    let why = null;
+    if (!this.#mqttConnected) why = t('channel.syncOffline');
+    else if (joystick.state !== 'open') why = t('channel.syncNotRead', { name: joystick.name });
+    else if (!encoderRange(binding)) why = t('channel.syncNotSetUp');
+    const title = why ?? t('channel.syncTitle', { feature: featureTitle(binding.feature) });
+    return `<button type="button" class="btn btn-small btn-ghost" data-action="sync" data-channel="${channel}"
+            data-focus-key="sync:${escapeHtml(joystick.port)}:${channel}" ${why || !this.#serverOnline ? 'disabled' : ''}
+            title="${escapeHtml(title)}">${escapeHtml(t('channel.sync'))}</button>`;
   }
 
   /** Status line and channel values of one card, from the latest input. */
@@ -413,6 +474,10 @@ export class JoysticksView {
     card.channels.forEach((ch, channel) => {
       const raw = !stale && Number.isFinite(input?.values?.[channel]) ? input.values[channel] : null;
       ch.raw.textContent = raw === null ? '—' : String(raw);
+      if (ch.kind === 'encoder') {
+        this.#renderEncoder(ch, port, channel, raw);
+        return;
+      }
       if (ch.meter) ch.meter.setValue(raw);
       if (ch.state) {
         ch.state.textContent = raw === null ? '—' : t(raw ? 'common.pressed' : 'common.released');
@@ -426,6 +491,27 @@ export class JoysticksView {
       else ch.detail.textContent = raw === null ? '' : t('channel.keepsLastValue');
       ch.detail.title = !hit && raw !== null ? t('channel.keepsLastValueTitle') : '';
     });
+  }
+
+  /** An encoder's row: its count plus the offset from Sync picks a position, or is outside them. */
+  #renderEncoder(ch, port, channel, raw) {
+    const binding = this.#bindingFor(port, channel);
+    const offset = this.#offsetFor(port, channel);
+    const count = raw === null ? null : raw + offset;
+    ch.meter.setValue(count);
+    ch.raw.title = offset && raw !== null ? t('channel.countWithOffset', { raw, offset: signed(offset), count }) : '';
+    if (!ch.value) return;
+    const hit = count === null ? null : resolveEncoder(binding, count);
+    const range = encoderRange(binding);
+    ch.value.textContent = hit ? formatValue(hit.value) : '—';
+    let detail = '';
+    if (hit) detail = t('mapping.positionLower', { n: hit.index });
+    else if (count !== null && range) detail = t(count < range.start ? 'channel.belowRange' : 'channel.aboveRange');
+    else if (count !== null) detail = t('channel.notSetUp');
+    if (offset && count !== null) detail += ` · ${t('channel.offset', { offset: signed(offset) })}`;
+    ch.detail.textContent = detail;
+    // The whole text too: on a narrow card it is cut short.
+    ch.detail.title = !hit && count !== null ? `${detail}: ${t('channel.outsideRangeTitle')}` : detail;
   }
 
   /** The kind of controller ("Gamepad"…) or the serial port's driver. The server names kinds in English. */

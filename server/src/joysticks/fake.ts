@@ -12,14 +12,23 @@ import type { SerialBackend } from './serial.js';
 // FAKE2, "{b,b,b,b}" (set this mask in its settings), four buttons repeating every 8 s:
 //   0–1 s button 1, 2–3 s button 2, 4–5 s buttons 1 and 2   (try a button combination)
 //   6.0 s and 6.4 s button 3 tapped, 7.2 s button 4 tapped  (try a step switch: up, up, down)
+//
+// FAKE3, "{e}" (set this mask in its settings), an encoder wheel counting 2 per notch: from 0 it
+//   turns up a notch every 0.3 s to 30, down to -10 and up again (12 s a round), so the count
+//   leaves a range starting at 0 and comes back.
 
 export const FAKE_PORT = 'FAKE1';
 export const FAKE_BUTTONS_PORT = 'FAKE2';
+export const FAKE_ENCODER_PORT = 'FAKE3';
 const LINE_INTERVAL_MS = 20;
 const NOTCHES = [60, 290, 512, 735, 960];
 const NOTCH_DWELL_MS = 2500;
 const BUTTON_CYCLE_MS = 8000;
 const TAP_MS = 200;
+const ENCODER_NOTCH_MS = 300;
+const ENCODER_CLICKS = 2;
+const ENCODER_LOW = -10;
+const ENCODER_HIGH = 30;
 
 export function fakeSerial(): SerialBackend {
   SerialPortMock.binding.createPort(FAKE_PORT, {
@@ -32,11 +41,16 @@ export function fakeSerial(): SerialBackend {
     record: false,
     manufacturer: 'Simulated buttons, mask {b,b,b,b} (--fake-joystick)',
   });
+  SerialPortMock.binding.createPort(FAKE_ENCODER_PORT, {
+    echo: false,
+    record: false,
+    manufacturer: 'Simulated encoder, mask {e} (--fake-joystick)',
+  });
   return {
     list: () => SerialPortMock.list(),
     create(path, baudRate) {
       const port = new SerialPortMock({ path, baudRate, autoOpen: false });
-      const line = path === FAKE_BUTTONS_PORT ? buttonsLine : leversLine;
+      const line = path === FAKE_BUTTONS_PORT ? buttonsLine : path === FAKE_ENCODER_PORT ? encoderLine : leversLine;
       let timer: NodeJS.Timeout | undefined;
       port.on('open', () => {
         const start = Date.now();
@@ -56,6 +70,14 @@ function leversLine(elapsedMs: number): string {
   const sweep = 512 + 511 * Math.sin((2 * Math.PI * elapsedMs) / 8000);
   const notch = NOTCHES[Math.floor(elapsedMs / NOTCH_DWELL_MS) % NOTCHES.length]!;
   return `{${clamp(sweep + jitter(2))},${clamp(notch + jitter(4))}}\r\n`;
+}
+
+function encoderLine(elapsedMs: number): string {
+  const notches = (ENCODER_HIGH - ENCODER_LOW) / ENCODER_CLICKS;
+  // Notches turned since the low end, starting from 0.
+  const turned = (Math.floor(elapsedMs / ENCODER_NOTCH_MS) - ENCODER_LOW / ENCODER_CLICKS) % (2 * notches);
+  const notch = turned <= notches ? turned : 2 * notches - turned;
+  return `{${ENCODER_LOW + notch * ENCODER_CLICKS}}\r\n`;
 }
 
 function buttonsLine(elapsedMs: number): string {

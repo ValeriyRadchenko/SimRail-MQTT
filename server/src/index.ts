@@ -6,9 +6,9 @@ import { desktopApp } from './desktop-app.js';
 import { DeviceEngine } from './devices/engine.js';
 import { createHttpServer } from './http.js';
 import { GameControllers, sdlControllers } from './joysticks/controllers.js';
-import { FAKE_BUTTONS_PORT, FAKE_PORT, fakeSerial } from './joysticks/fake.js';
+import { FAKE_BUTTONS_PORT, FAKE_ENCODER_PORT, FAKE_PORT, fakeSerial } from './joysticks/fake.js';
 import { JoystickManager } from './joysticks/manager.js';
-import { JoystickSender } from './joysticks/sender.js';
+import { JoystickSender, SyncError } from './joysticks/sender.js';
 import { SerialJoysticks, systemSerial } from './joysticks/serial.js';
 import type { ClientMessage, DeviceState, InputList, JoystickInput, ServerMessage } from './protocol.js';
 import { parseSettingsChange } from './settings/schema.js';
@@ -21,11 +21,14 @@ import { ClientHub, type Client } from './ws.js';
 
 /** Joystick values are shown in the browser at most this often (per joystick). */
 const JOYSTICK_UI_INTERVAL_MS = 40;
+/** How long Sync waits for the game to report the control's value (a poll is retried after 1 s). */
+const SYNC_READ_TIMEOUT_MS = 2500;
 
 interface Services {
   bridge: SimRailBridge;
   values: ValueWatch;
   settings: SettingsStore;
+  sender: JoystickSender;
 }
 
 async function main(): Promise<void> {
@@ -73,8 +76,9 @@ async function main(): Promise<void> {
       { type: 'joysticks', joysticks: joysticks.getJoysticks() },
       ...joysticks.getLatest().map((input): ServerMessage => ({ type: 'joystick-input', input })),
       ...devices.getStates().map((state): ServerMessage => ({ type: 'device-state', state })),
+      { type: 'encoder-offsets', offsets: sender.getOffsets() },
     ],
-    onMessage: (message, client) => handleClientMessage({ bridge, values, settings }, message, client),
+    onMessage: (message, client) => handleClientMessage({ bridge, values, settings, sender }, message, client),
     onDisconnect: (client) => values.set(client, null),
   });
 
@@ -101,6 +105,7 @@ async function main(): Promise<void> {
     hub.broadcast({ type: 'device-state', state }),
   );
   devices.on('state', (state) => showDeviceState(state.id, state));
+  sender.on('offsets', (offsets) => hub.broadcast({ type: 'encoder-offsets', offsets }));
 
   bridge.on('status', (status) => {
     sender.setConnected(status.state === 'connected');
@@ -133,7 +138,9 @@ async function main(): Promise<void> {
 
   joysticks.start();
   if (config.joysticks.fake) {
-    console.log(`[joystick] simulated joysticks on ${FAKE_PORT} and ${FAKE_BUTTONS_PORT}; system COM ports are not used`);
+    console.log(
+      `[joystick] simulated joysticks on ${FAKE_PORT}, ${FAKE_BUTTONS_PORT} and ${FAKE_ENCODER_PORT}; system COM ports are not used`,
+    );
   }
 
   if (config.openBrowser) {
@@ -178,7 +185,7 @@ async function loadControllers(): Promise<GameControllers | null> {
 }
 
 async function handleClientMessage(
-  { bridge, values, settings }: Services,
+  { bridge, values, settings, sender }: Services,
   message: ClientMessage,
   client: Client,
 ): Promise<void> {
@@ -207,6 +214,24 @@ async function handleClientMessage(
         client.send({ type: 'result', requestId, ok: true });
       } catch (err) {
         client.send({ type: 'result', requestId, ok: false, error: (err as Error).message });
+      }
+      break;
+    }
+    case 'sync-encoder': {
+      const { requestId, ...ref } = message;
+      try {
+        const { feature } = sender.encoderToSync(ref);
+        if (bridge.getStatus().state !== 'connected') throw new SyncError('not-connected', 'SimRail is not connected.');
+        const value = await bridge.readValue(feature, SYNC_READ_TIMEOUT_MS);
+        if (value === null) {
+          throw new SyncError('no-value', `SimRail didn't report ${feature}. Does the train in game have it?`);
+        }
+        const offset = sender.syncEncoder(ref, value);
+        console.log(`[send] synced ${ref.joystick} channel ${ref.channel + 1} with ${feature} = ${value} in game: offset ${offset}`);
+        client.send({ type: 'result', requestId, ok: true });
+      } catch (err) {
+        const errorCode = err instanceof SyncError ? err.code : undefined;
+        client.send({ type: 'result', requestId, ok: false, error: (err as Error).message, ...(errorCode ? { errorCode } : {}) });
       }
       break;
     }

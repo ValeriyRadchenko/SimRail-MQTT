@@ -116,6 +116,20 @@ export interface DeviceState {
   value: number | null;
 }
 
+/**
+ * Counts added to an encoder's count so that it matches the control in game (Sync). Kept while
+ * the joystick is being read: most Arduinos restart when their port is opened, and count from 0.
+ */
+export interface EncoderOffset {
+  locomotive: string;
+  joystick: string;
+  channel: number;
+  offset: number;
+}
+
+/** Why Sync didn't work, for the UI to say in the user's language. */
+export type SyncErrorCode = 'not-encoder' | 'not-set-up' | 'no-count' | 'not-connected' | 'no-value';
+
 export type ServerMessage =
   | { type: 'mqtt-status'; status: MqttStatus }
   | { type: 'trainset'; trainset: Trainset }
@@ -128,8 +142,10 @@ export type ServerMessage =
   | { type: 'joystick-input'; input: JoystickInput }
   /** A virtual device's state changed (step switches of the chosen locomotive). */
   | { type: 'device-state'; state: DeviceState }
-  /** Answer to a request that has nothing else to report. */
-  | { type: 'result'; requestId: string; ok: boolean; error?: string }
+  /** The offsets of the encoders that were synced (all of them, every time one changes). */
+  | { type: 'encoder-offsets'; offsets: EncoderOffset[] }
+  /** Answer to a request that has nothing else to report. `errorCode`: why sync-encoder failed. */
+  | { type: 'result'; requestId: string; ok: boolean; error?: string; errorCode?: SyncErrorCode }
   /** Current value of the watched topic, as reported by the game (polled). */
   | { type: 'value'; topic: string; value: number; receivedAt: number }
   | {
@@ -150,7 +166,12 @@ export type ClientMessage =
    * Change a setting; answered with 'result'. `change` is a SettingsChange, validated by the
    * settings module so the user gets told what is wrong with it.
    */
-  | { type: 'update-settings'; requestId: string; change: unknown };
+  | { type: 'update-settings'; requestId: string; change: unknown }
+  /**
+   * Line an encoder up with its control in game: its current count becomes the position nearest
+   * to the control's value. Answered with 'result'.
+   */
+  | { type: 'sync-encoder'; requestId: string; locomotive: string; joystick: string; channel: number };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
@@ -180,6 +201,12 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (data.type === 'update-settings') {
     if (typeof data.requestId !== 'string') return null;
     return { type: 'update-settings', requestId: data.requestId, change: data.change };
+  }
+  if (data.type === 'sync-encoder') {
+    const { requestId, locomotive, joystick, channel } = data;
+    if (typeof requestId !== 'string' || typeof locomotive !== 'string' || typeof joystick !== 'string') return null;
+    if (typeof channel !== 'number' || !Number.isInteger(channel) || channel < 0) return null;
+    return { type: 'sync-encoder', requestId, locomotive, joystick, channel };
   }
   return null;
 }

@@ -153,6 +153,28 @@ export class SimRailBridge extends EventEmitter<BridgeEvents> {
     this.pollSentAt.delete(topic);
   }
 
+  /**
+   * An input's current value in game, polled once (or with the next poll, when it is watched
+   * anyway). Null when the game doesn't report it within `timeoutMs` (the train has no such input).
+   */
+  readValue(topic: string, timeoutMs: number): Promise<number | null> {
+    if (!this.client?.connected) return Promise.reject(new Error('Not connected to SimRail'));
+    return new Promise((resolve) => {
+      const done = (value: number | null) => {
+        clearTimeout(timer);
+        this.off('value', onValue);
+        this.unwatch(topic);
+        resolve(value);
+      };
+      const onValue = (polled: string, value: number) => {
+        if (polled === topic) done(value);
+      };
+      const timer = setTimeout(() => done(null), timeoutMs);
+      this.on('value', onValue);
+      this.watch(topic);
+    });
+  }
+
   // ---------- polling ----------
 
   private startPolling(): void {

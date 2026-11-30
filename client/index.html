@@ -148,7 +148,8 @@
             <input type="text" data-role="mask" spellcheck="false" placeholder="{a,a}" autofocus />
           </label>
           <p class="hint" data-i18n-html="portDialog.maskHint">
-            <code>a</code> = analog value (0–1023), <code>b</code> = button (0 released, 1 pressed).
+            <code>a</code> = analog value (0–1023), <code>b</code> = button (0 released, 1 pressed),
+            <code>e</code> = encoder count (a whole number, can be negative).
             Everything else has to appear in the line as written: <code>{a,a,b}</code> reads <code>{512,340,1}</code>.
           </p>
           <label class="field field-narrow">
@@ -191,7 +192,8 @@
         <div class="dialog-body">
           <div class="live">
             <div class="live-meter" data-role="meter"></div>
-            <div class="live-scale" aria-hidden="true"><span>0</span><span>1023</span></div>
+            <div class="live-meter" data-role="encoder-meter" hidden></div>
+            <div class="live-scale" aria-hidden="true"><span data-role="scale-min">0</span><span data-role="scale-max">1023</span></div>
             <p class="live-readout" data-role="readout" aria-live="polite"></p>
           </div>
 
@@ -262,6 +264,37 @@
               <span class="label" data-i18n="channelDialog.valueReleased">Value when released</span>
               <input type="number" step="any" data-role="released" />
             </label>
+          </div>
+
+          <div class="encoder" data-role="encoder">
+            <div class="encoder-fields">
+              <label class="field">
+                <span class="label" data-i18n="channelDialog.encoderStart">Count of the first position</span>
+                <input type="number" step="1" data-role="encoder-start" />
+              </label>
+              <label class="field">
+                <span class="label" data-i18n="channelDialog.encoderClicks">Counts per position</span>
+                <input type="number" min="1" step="1" data-role="encoder-clicks" />
+              </label>
+              <label class="field">
+                <span class="label" data-i18n="channelDialog.encoderPositions">Positions in game</span>
+                <input type="number" min="2" step="1" data-role="encoder-positions" />
+              </label>
+            </div>
+            <div class="encoder-fields">
+              <label class="field">
+                <span class="label" data-i18n="channelDialog.encoderValueFrom">Value of the first position</span>
+                <input type="number" step="any" data-role="encoder-value-from" />
+              </label>
+              <label class="field">
+                <span class="label" data-i18n="channelDialog.encoderValueTo">Value of the last position</span>
+                <input type="number" step="any" data-role="encoder-value-to" />
+              </label>
+              <button type="button" class="btn btn-small btn-ghost" data-role="encoder-from-description"
+                data-i18n="channelDialog.encoderFromDescription">From description</button>
+            </div>
+            <p class="hint" data-role="encoder-summary"></p>
+            <p class="hint" data-role="encoder-offset" hidden></p>
           </div>
 
           <p class="form-error" data-role="error" role="alert" hidden></p>

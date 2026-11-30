@@ -26,6 +26,7 @@ const DYNAMIC_PREFIXES = [
   'channelDialog.field.',
   'controllerType.',
   'mqttError.',
+  'syncError.',
 ];
 
 const load = async (file: string): Promise<Dictionary> =>
