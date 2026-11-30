@@ -1010,6 +1010,38 @@ input[aria-invalid] {
   text-align: center;
 }
 
+/* An axis's threshold, under its channel: the row grows, the other cells stay by the channel. */
+.device-inputs-table td {
+  vertical-align: top;
+}
+
+.device-inputs-table td.device-role {
+  line-height: 30px;
+}
+
+.device-inputs-table td:nth-child(4) {
+  padding-top: 8px;
+}
+
+.axis-condition {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.device-inputs-table .axis-condition select {
+  width: auto;
+  height: 26px;
+}
+
+.device-inputs-table .axis-condition input[type='number'] {
+  width: 64px;
+  height: 26px;
+}
+
 .rules-table select {
   height: 30px;
 }

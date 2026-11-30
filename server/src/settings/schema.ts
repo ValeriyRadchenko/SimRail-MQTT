@@ -26,8 +26,8 @@ import { compileMask, DEFAULT_MASK } from '../joysticks/mask.js';
 // }
 //
 // A joystick is either a serial port ("COM3") or a game controller, whose id starts with "sdl:"
-// (see joysticks/controllers.ts). Devices (virtual devices) combine button channels into one
-// control, see devices/engine.ts.
+// (see joysticks/controllers.ts). Devices (virtual devices) combine button channels (and axes
+// used as buttons) into one control, see devices/engine.ts.
 
 export const CONTROLLER_PREFIX = 'sdl:';
 
@@ -101,12 +101,24 @@ export interface Binding {
   valueTo?: number;
 }
 
-/** A button channel a virtual device reads. */
+/** Which way an axis has to move past its threshold to count as pressed. */
+export type AxisDirection = 'above' | 'below';
+
+export const AXIS_DIRECTIONS: readonly AxisDirection[] = ['above', 'below'];
+
+/**
+ * A channel a virtual device reads: a button, or an axis that counts as a pressed button past
+ * `threshold` (see devices/logic.ts). Button channels have no threshold.
+ */
 export interface DeviceInput {
   /** Port of the joystick, e.g. "COM3", or a controller's "sdl:…" id. */
   joystick: string;
   /** 0-based channel, as in bindings. */
   channel: number;
+  /** Axes: percent of the axis's travel (0–1023 is 0–100 %), from 1 to 99. Default 20. */
+  threshold?: number;
+  /** Axes: pressed above the threshold (the default) or below it. */
+  direction?: AxisDirection;
 }
 
 export type DeviceType = 'combo' | 'stepper' | 'pulse';
@@ -130,7 +142,7 @@ interface DeviceBase {
   name: string;
   /** SimRail input topic the device drives. */
   feature: string;
-  /** Button channels; what each one does depends on the type. */
+  /** Button channels (or axes used as buttons); what each one does depends on the type. */
   inputs: DeviceInput[];
 }
 
@@ -173,6 +185,21 @@ export const DEVICE_INPUTS: Record<DeviceType, { min: number; max: number }> = {
 };
 export const MAX_RULES = 64;
 export const MAX_POSITIONS = 64;
+/** An axis input's threshold, in percent of its travel. */
+export const AXIS_THRESHOLD_MIN = 1;
+export const AXIS_THRESHOLD_MAX = 99;
+export const DEFAULT_AXIS_THRESHOLD = 20;
+
+/** The threshold and direction an axis input works with, defaults filled in. */
+export function axisCondition(input: DeviceInput): { threshold: number; direction: AxisDirection } {
+  return { threshold: input.threshold ?? DEFAULT_AXIS_THRESHOLD, direction: input.direction ?? 'above' };
+}
+
+/** The same channel read the same way (an axis with the same threshold and direction). */
+export function sameDeviceInput(a: DeviceInput, b: DeviceInput): boolean {
+  const [x, y] = [axisCondition(a), axisCondition(b)];
+  return a.joystick === b.joystick && a.channel === b.channel && x.threshold === y.threshold && x.direction === y.direction;
+}
 /** A pulse is at least one send interval long, or the rest value would overwrite it before it goes out. */
 export const PULSE_MIN_MS = 50;
 export const PULSE_MAX_MS = 10_000;
@@ -359,7 +386,18 @@ const TYPE_NAMES: Record<DeviceType, string> = { combo: 'A button combination', 
 
 function parseDeviceInput(raw: unknown, label: string): DeviceInput {
   if (!isRecord(raw)) fail(`${label} is not valid.`);
-  return { joystick: text(raw.joystick, `${label}: joystick`), channel: channelNumber(raw.channel, `${label}: channel`) };
+  const input: DeviceInput = {
+    joystick: text(raw.joystick, `${label}: joystick`),
+    channel: channelNumber(raw.channel, `${label}: channel`),
+  };
+  if (raw.threshold !== undefined) {
+    input.threshold = wholeNumber(raw.threshold, `${label}: threshold (percent)`, AXIS_THRESHOLD_MIN, AXIS_THRESHOLD_MAX);
+  }
+  if (raw.direction !== undefined) {
+    if (!AXIS_DIRECTIONS.includes(raw.direction as AxisDirection)) fail(`${label}: direction is "above" or "below".`);
+    input.direction = raw.direction as AxisDirection;
+  }
+  return input;
 }
 
 function parseRule(raw: unknown, label: string, inputs: number): ComboRule {
@@ -387,9 +425,10 @@ export function parseDevice(raw: unknown): Device {
   if (inputs.length < min || inputs.length > max) {
     fail(min === max ? `${TYPE_NAMES[type]} takes ${min} button.` : `${TYPE_NAMES[type]} takes ${min} to ${max} buttons.`);
   }
+  // One axis can be two inputs, e.g. Up above 70 % and Down below 30 %.
   inputs.forEach((input, i) => {
-    if (inputs.findIndex((other) => other.joystick === input.joystick && other.channel === input.channel) !== i) {
-      fail(`Input ${i + 1} is the same button as another input.`);
+    if (inputs.findIndex((other) => sameDeviceInput(other, input)) !== i) {
+      fail(`Input ${i + 1} is the same as another input.`);
     }
   });
   const base = { id, locomotive, name, type, feature, inputs };

@@ -1,6 +1,15 @@
 import { channelLabel, formatValue } from './axis-mapping.js';
 import { DeviceDialog } from './device-dialog.js';
-import { DEVICE_TYPES, buttonState, matchRule, positionIndex, unknownReason } from './devices.js';
+import {
+  DEVICE_TYPES,
+  InputStates,
+  axisConditionText,
+  axisPercent,
+  isAxisInput,
+  matchRule,
+  positionIndex,
+  unknownReason,
+} from './devices.js';
 import { featuresFor, featureTitle } from './features.js';
 import { t } from './i18n.js';
 
@@ -27,6 +36,7 @@ export class DevicesView {
   #joysticks = [];
   /** port -> latest JoystickInput */
   #inputs = new Map();
+  #inputStates = new InputStates();
   /** device id -> its position from the server (step switches) */
   #states = new Map();
   /** device id -> { device, pills, value, detail, chips } */
@@ -109,8 +119,11 @@ export class DevicesView {
 
   #sourceLabel(input) {
     const joystick = this.#joystick(input.joystick);
-    if (!joystick) return t('device.source.absent', { joystick: input.joystick, n: input.channel + 1 });
-    return `${joystick.name} · ${channelLabel(joystick, input.channel)}`;
+    const condition = axisConditionText(joystick, input);
+    const label = joystick
+      ? `${joystick.name} · ${channelLabel(joystick, input.channel)}`
+      : t('device.source.absent', { joystick: input.joystick, n: input.channel + 1 });
+    return condition ? `${label} ${condition}` : label;
   }
 
   #openDialog(id) {
@@ -221,14 +234,19 @@ export class DevicesView {
     if (!card) return;
     const { device } = card;
     const states = device.inputs.map((input) =>
-      buttonState(this.#joystick(input.joystick), this.#inputs.get(input.joystick), input.channel),
+      this.#inputStates.get(this.#joystick(input.joystick), this.#inputs.get(input.joystick), input),
     );
     card.pills.forEach((pill, i) => {
       const state = states[i];
       const input = device.inputs[i];
+      const joystick = this.#joystick(input.joystick);
       pill.textContent = state === null ? '—' : t(state ? 'common.pressed' : 'common.released');
       pill.dataset.on = String(state === true);
-      pill.title = state === null ? unknownReason(this.#joystick(input.joystick), input.channel) : '';
+      if (state === null) pill.title = unknownReason(joystick, input.channel);
+      else if (isAxisInput(joystick, input)) {
+        const raw = this.#inputs.get(input.joystick)?.values?.[input.channel];
+        pill.title = t('device.axisAt', { percent: Math.round(axisPercent(raw)) });
+      } else pill.title = '';
     });
 
     const show = (value, detail, title = '') => {

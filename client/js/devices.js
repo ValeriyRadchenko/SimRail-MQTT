@@ -1,7 +1,8 @@
-// Virtual devices: joystick buttons that together drive one SimRail input (settings/config.json
-// "devices"). The server sends what server/src/devices/ computes; this copy shows the same in the
-// browser, including for edits not saved yet. Keep them in step.
+// Virtual devices: joystick buttons (or axes past a threshold) that together drive one SimRail
+// input (settings/config.json "devices"). The server sends what server/src/devices/ computes; this
+// copy shows the same in the browser, including for edits not saved yet. Keep them in step.
 
+import { ANALOG_MAX } from './axis-mapping.js';
 import { t } from './i18n.js';
 
 /** Per type: what it is called, what it does, and its inputs (min–max, and their names). */
@@ -64,26 +65,115 @@ export const PULSE_MAX_MS = 10000;
 export const DEFAULT_PULSE_MS = 200;
 export const MAX_POSITIONS = 64;
 
+/** Mirror AXIS_THRESHOLD_MIN / _MAX and DEFAULT_AXIS_THRESHOLD in server/src/settings/schema.ts
+ *  (percent of an axis's travel)… */
+export const AXIS_THRESHOLD_MIN = 1;
+export const AXIS_THRESHOLD_MAX = 99;
+export const DEFAULT_AXIS_THRESHOLD = 20;
+/** …and AXIS_HYSTERESIS in server/src/devices/logic.ts. */
+export const AXIS_HYSTERESIS = 2;
+
 /** A button channel's raw value: 1 pressed, 0 released (hats count as buttons). */
 export const isPressed = (raw) => raw !== 0;
 
-/**
- * A device input's live state: true pressed, false released, null unknown (the joystick isn't
- * being read, or the channel isn't a button).
- * @param {object | undefined} joystick  JoystickInfo
- * @param {object | undefined} latest  its latest JoystickInput
- */
-export function buttonState(joystick, latest, channel) {
-  if (joystick?.state !== 'open' || joystick.channels[channel] !== 'button') return null;
-  const raw = latest?.values?.[channel];
-  return Number.isFinite(raw) ? isPressed(raw) : null;
+/** Channels a device can read: buttons, and axes as buttons (not encoders). */
+export const isDeviceChannel = (kind) => kind === 'button' || kind === 'analog';
+
+/** Where an axis is, in percent of its travel. */
+export const axisPercent = (raw) => (raw / ANALOG_MAX) * 100;
+
+/** The threshold and direction an axis input works with, defaults filled in. */
+export function axisCondition(input) {
+  return { threshold: input.threshold ?? DEFAULT_AXIS_THRESHOLD, direction: input.direction ?? 'above' };
 }
 
-/** Why buttonState() is null, for a tooltip. */
+/**
+ * Threshold and direction for an axis just picked, from where it rests: 20 % of its travel away,
+ * towards `direction` (by default the far end). A lever resting at 0 % is pressed above 20 %, a
+ * stick centred at 50 % above 70 %, a lever resting at 100 % below 80 %.
+ */
+export function axisConditionFrom(restRaw, direction) {
+  if (!Number.isFinite(restRaw)) return { threshold: DEFAULT_AXIS_THRESHOLD, direction: direction ?? 'above' };
+  const rest = axisPercent(restRaw);
+  const way = direction ?? (rest <= 50 ? 'above' : 'below');
+  const threshold = Math.round(rest + (way === 'above' ? DEFAULT_AXIS_THRESHOLD : -DEFAULT_AXIS_THRESHOLD));
+  return { threshold: Math.min(Math.max(threshold, AXIS_THRESHOLD_MIN), AXIS_THRESHOLD_MAX), direction: way };
+}
+
+/**
+ * Whether an input counts as pressed: a button as it is, an axis past its threshold (staying
+ * pressed until AXIS_HYSTERESIS back when `wasPressed`). Null when there is no value or the
+ * channel is neither a button nor an axis.
+ */
+export function inputPressed(kind, raw, input, wasPressed) {
+  if (!Number.isFinite(raw)) return null;
+  if (kind === 'button') return isPressed(raw);
+  if (kind !== 'analog') return null;
+  const { threshold, direction } = axisCondition(input);
+  const margin = wasPressed ? AXIS_HYSTERESIS : 0;
+  const percent = axisPercent(raw);
+  return direction === 'below' ? percent < threshold + margin : percent > threshold - margin;
+}
+
+/**
+ * The input reads an axis: its joystick says so, or (unplugged, or its channels changed) it was
+ * saved with a threshold.
+ */
+export function isAxisInput(joystick, input) {
+  const kind = joystick?.channels[input.channel];
+  return kind === 'analog' || (kind === undefined && input.threshold !== undefined);
+}
+
+/** "above 20%" for an axis input, '' for a button. */
+export function axisConditionText(joystick, input) {
+  if (!isAxisInput(joystick, input)) return '';
+  const { threshold, direction } = axisCondition(input);
+  return t(direction === 'below' ? 'device.axisBelow' : 'device.axisAbove', { threshold });
+}
+
+/** The same channel read the same way (an axis with the same threshold and direction). */
+export function sameInput(a, b) {
+  if (!a || !b || a.joystick !== b.joystick || a.channel !== b.channel) return false;
+  const [x, y] = [axisCondition(a), axisCondition(b)];
+  return x.threshold === y.threshold && x.direction === y.direction;
+}
+
+/** The same channel, however it is read. */
+export const sameChannel = (a, b) => Boolean(a && b && a.joystick === b.joystick && a.channel === b.channel);
+
+/**
+ * Live states of device inputs, like the server's: an axis's state depends on the one before
+ * (hysteresis), so each view keeps one of these.
+ */
+export class InputStates {
+  /** input -> pressed */
+  #pressed = new Map();
+
+  /**
+   * True pressed, false released, null unknown (the joystick isn't being read, or the channel is
+   * neither a button nor an axis).
+   * @param {object | undefined} joystick  JoystickInfo
+   * @param {object | undefined} latest  its latest JoystickInput
+   * @param {{ joystick: string, channel: number, threshold?: number, direction?: string }} input
+   */
+  get(joystick, latest, input) {
+    const { threshold, direction } = axisCondition(input);
+    const key = `${input.channel}:${direction}:${threshold}:${input.joystick}`;
+    const state =
+      joystick?.state === 'open'
+        ? inputPressed(joystick.channels[input.channel], latest?.values?.[input.channel], input, this.#pressed.get(key) ?? false)
+        : null;
+    if (state === null) this.#pressed.delete(key);
+    else this.#pressed.set(key, state);
+    return state;
+  }
+}
+
+/** Why an input's state is null, for a tooltip. */
 export function unknownReason(joystick, channel) {
   if (!joystick) return t('device.unknown.absent');
   if (joystick.state !== 'open') return t('device.unknown.notRead', { name: joystick.name });
-  if (joystick.channels[channel] !== 'button') return t('device.unknown.notButton');
+  if (!isDeviceChannel(joystick.channels[channel])) return t('device.unknown.notButton');
   return t('device.unknown.noValue');
 }
 

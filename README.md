@@ -228,11 +228,20 @@ game.
 
 ## Virtual devices
 
-A virtual device turns joystick buttons (button channels of any joysticks, hats included) into one
-control that drives one feature. Like channel assignments, devices belong to a locomotive and only
-the chosen locomotive's devices are live. **Add device** on the *Virtual devices* tab opens the
-editor: pick the type, the feature and the buttons, either from the list or with **Detect** (then
-press the button). The top line previews what the buttons do right now, before anything is saved.
+A virtual device turns joystick buttons (button channels of any joysticks, hats included, or axes
+used as buttons) into one control that drives one feature. Like channel assignments, devices belong
+to a locomotive and only the chosen locomotive's devices are live. **Add device** on the *Virtual
+devices* tab opens the editor: pick the type, the feature and the buttons, either from the list or
+with **Detect** (then press the button, or move the axis). The top line previews what the buttons do
+right now, before anything is saved.
+
+**Axes as buttons**: an axis is *pressed* past its threshold, in percent of its travel (0–100 % is
+the raw 0–1023): *Pressed above 20 %* or *below 30 %*. It is released 2 % back, so a lever resting
+on the threshold doesn't flicker. When an axis is picked, the threshold is set 20 % from where it is
+then, towards its far end: a lever resting at 0 % is pressed above 20 %, a stick centred at 50 % above
+70 %. **Detect** picks the axis moved by at least 25 % and sets the threshold 20 % from where it
+started, in the way it moved. The editor shows where the axis is now. One axis can be two inputs:
+a stick as a step switch's Up (above 70 %) and Down (below 30 %).
 
 - **Button combination**: each rule is a combination of the buttons (*Pressed*, *Released* or
   *Any*) and the value it sends; the first matching rule wins. A rule without a value sends nothing,
@@ -357,7 +366,10 @@ controller with 5 axes is `5`). Button channels have `pressed` / `released` inst
 }
 ```
 
-A device's `inputs` are button channels, numbered the same way. What they do depends on `type`:
+A device's `inputs` are button or axis channels, numbered the same way. An axis input has
+`threshold` (percent of its travel, 1–99, default 20) and `direction` (`above`, the default, or
+`below`), e.g. `{ "joystick": "COM3", "channel": 0, "threshold": 20, "direction": "above" }`. The
+same axis can be two inputs if they differ in either. What they do depends on `type`:
 `combo` takes 1–6 and a rule per combination (`when` has one of `pressed` / `released` / `any` per
 input; `value` `null` sends nothing); `stepper` takes Up, then optionally Down, with `positions`
 (ascending, at least 2), `wrap` and `repeat`; `pulse` takes one, with `onPress` / `onRelease`

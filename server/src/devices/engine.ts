@@ -9,9 +9,18 @@ import type {
   Settings,
   StepperDevice,
 } from '../settings/schema.js';
-import { isPressed, matchRule, nextPosition, REPEAT_DELAY_MS, REPEAT_INTERVAL_MS, samePosition } from './logic.js';
+import {
+  inputKey,
+  inputPressed,
+  matchRule,
+  nextPosition,
+  REPEAT_DELAY_MS,
+  REPEAT_INTERVAL_MS,
+  samePosition,
+} from './logic.js';
 
-// Virtual devices: button channels that together drive one SimRail input.
+// Virtual devices: button channels that together drive one SimRail input. An axis can be one of
+// the buttons: it is pressed past its threshold (logic.ts inputPressed).
 //
 //   combo    the buttons' states are matched against the rules, first match wins; its value is
 //            sent when it changes (like a lever), null sends nothing. Unknown states send nothing.
@@ -43,7 +52,7 @@ export interface DeviceEngineOptions {
   send: (topic: string, value: number, force: boolean) => void;
   /** Values reach the game now. */
   isActive: () => boolean;
-  /** What each value of a joystick is: only button channels count as pressed or released. */
+  /** What each value of a joystick is: buttons and axes count as pressed or released, encoders don't. */
   channelsOf: (port: string) => ChannelKind[];
   /** Start / stop polling an input's value in game. */
   watch: (topic: string) => void;
@@ -72,6 +81,9 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
   private devices: Device[] = [];
   /** port -> values of its latest line that matched the mask */
   private readonly latest = new Map<string, number[]>();
+  /** port -> inputKey -> pressed, for the inputs the devices read. Kept between lines: an axis's
+   *  state depends on the one before (hysteresis), and a change is a press or a release. */
+  private readonly pressedStates = new Map<string, Map<string, boolean>>();
   /** Inputs polled for step switches. */
   private watched = new Set<string>();
   /** topic -> its value in game */
@@ -110,6 +122,13 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
 
     const ids = new Set(this.devices.map((d) => d.id));
     for (const id of this.reported.keys()) if (!ids.has(id)) this.reported.delete(id);
+
+    // Inputs no device reads any more aren't followed: a state kept from then would make a
+    // press out of a button that was pressed meanwhile.
+    const read = new Set(this.devices.flatMap((d) => d.inputs.map((i) => `${i.joystick}\n${inputKey(i)}`)));
+    for (const [port, states] of this.pressedStates) {
+      for (const key of states.keys()) if (!read.has(`${port}\n${key}`)) states.delete(key);
+    }
     this.resync();
   }
 
@@ -142,6 +161,7 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
     const { port, values } = input;
     const previous = this.latest.get(port);
     this.latest.set(port, values);
+    const edges = this.updateStates(port, previous, values);
 
     for (const device of this.devices) {
       if (!device.inputs.some((i) => i.joystick === port)) continue;
@@ -150,7 +170,7 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
         continue;
       }
       device.inputs.forEach((i, index) => {
-        const edge = i.joystick === port ? this.edge(i, previous, values) : null;
+        const edge = i.joystick === port ? edges.get(inputKey(i)) : null;
         if (!edge) return;
         if (device.type === 'stepper') this.onStepperEdge(device, i, index === 0 ? 1 : -1, edge);
         else this.onPulseEdge(device, edge);
@@ -163,6 +183,7 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
     for (const port of this.latest.keys()) {
       if (joysticks.find((j) => j.port === port)?.state === 'open') continue;
       this.latest.delete(port);
+      this.pressedStates.delete(port);
       for (const [id, held] of this.held) if (held.input.joystick === port) this.stopStepping(id);
     }
   }
@@ -193,21 +214,41 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
 
   // ---------- inputs ----------
 
-  /** Pressed, released, or null when the channel isn't a button or hasn't been read. */
+  /** Pressed, released, or null when the channel is neither a button nor an axis, or hasn't been read. */
   private pressed(input: DeviceInput): boolean | null {
-    if (this.options.channelsOf(input.joystick)[input.channel] !== 'button') return null;
-    const raw = this.latest.get(input.joystick)?.[input.channel];
-    return raw === undefined ? null : isPressed(raw);
+    const state = this.pressedStates.get(input.joystick)?.get(inputKey(input));
+    if (state !== undefined) return state;
+    // Not followed yet (a device just added): from the latest line.
+    const kind = this.options.channelsOf(input.joystick)[input.channel];
+    return inputPressed(kind, this.latest.get(input.joystick)?.[input.channel], input, false);
   }
 
-  /** The button was pressed or released between two lines. The first line has no edges: a button
-   *  held while the joystick is opened doesn't count as a press. */
-  private edge(input: DeviceInput, previous: number[] | undefined, values: number[]): Edge | null {
-    if (this.options.channelsOf(input.joystick)[input.channel] !== 'button') return null;
-    const before = previous?.[input.channel];
-    const after = values[input.channel];
-    if (before === undefined || after === undefined || isPressed(before) === isPressed(after)) return null;
-    return isPressed(after) ? 'press' : 'release';
+  /**
+   * Updates the states of the inputs the devices read from this joystick, and returns those that
+   * were pressed or released (by inputKey). An input not followed yet starts from the previous
+   * line; the first line has no edges: a button held while the joystick is opened isn't a press.
+   */
+  private updateStates(port: string, previous: number[] | undefined, values: number[]): Map<string, Edge> {
+    const channels = this.options.channelsOf(port);
+    let states = this.pressedStates.get(port);
+    if (!states) this.pressedStates.set(port, (states = new Map()));
+    const edges = new Map<string, Edge>();
+    const done = new Set<string>(); // inputs shared by several devices are updated once
+    for (const input of this.devices.flatMap((d) => d.inputs)) {
+      const key = inputKey(input);
+      if (input.joystick !== port || done.has(key)) continue;
+      done.add(key);
+      const kind = channels[input.channel];
+      const before = states.get(key) ?? inputPressed(kind, previous?.[input.channel], input, false) ?? undefined;
+      const after = inputPressed(kind, values[input.channel], input, before ?? false);
+      if (after === null) {
+        states.delete(key);
+        continue;
+      }
+      states.set(key, after);
+      if (before !== undefined && before !== after) edges.set(key, after ? 'press' : 'release');
+    }
+    return edges;
   }
 
   // ---------- combo ----------
@@ -283,7 +324,7 @@ export class DeviceEngine extends EventEmitter<EngineEvents> {
   private stopStepping(id: string, input?: DeviceInput): void {
     const held = this.held.get(id);
     if (!held) return;
-    if (input && (held.input.joystick !== input.joystick || held.input.channel !== input.channel)) return;
+    if (input && (held.input.joystick !== input.joystick || inputKey(held.input) !== inputKey(input))) return;
     clearTimeout(held.timer);
     this.held.delete(id);
   }
