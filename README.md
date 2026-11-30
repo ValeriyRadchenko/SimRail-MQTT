@@ -52,7 +52,7 @@ The same server and UI in a window (Electron), needing no Node.js on the PC it r
 
 ```sh
 npm run app     # from the project folder, with the same files as npm start
-npm run dist    # packages it: release/SimRail Controllers 0.2.0.exe
+npm run dist    # packages it: release/SimRail Controllers 0.3.0.exe
 ```
 
 - **Portable**: the exe is the whole app, to be copied anywhere. Its settings are saved next to it,
@@ -71,7 +71,7 @@ npm run dist    # packages it: release/SimRail Controllers 0.2.0.exe
   dialogs follow it.
 - **View → Open in browser** opens the UI in a browser as well, e.g. on a second screen.
 - Flags and env vars are the server's, as with `npm start`: `npm run app -- --fake-joystick`, or
-  `"SimRail Controllers 0.2.0.exe" --fake-joystick`.
+  `"SimRail Controllers 0.3.0.exe" --fake-joystick`.
 - The exe isn't code-signed and has Electron's icon. Copied to another PC (downloaded, sent),
   Windows SmartScreen warns on its first start: *More info → Run anyway*.
 - It runs the compiled server (`npm run build`, to `dist/`), which `npm run app` and `npm run dist`

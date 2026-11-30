@@ -1,7 +1,7 @@
 {
   "name": "simrail-mqtt",
   "productName": "SimRail Controllers",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Custom controllers for SimRail over MQTT: local TypeScript server + browser UI over WebSockets.",
   "author": "Valerii Radchenko",
   "license": "MIT",
